@@ -1,0 +1,338 @@
+/* ==========================================================================
+   Army Draft — spec §5: drag-and-drop replacement + 39-point budget lockout
+   ========================================================================== */
+
+body.draft-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(1100px 620px at 50% 0%, rgba(118, 150, 86, 0.12), transparent 70%),
+    var(--bg);
+}
+
+/* ------------------------------------------------- budget meter (§5) --- */
+
+.budget-bar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+}
+
+.budget-side {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.budget-side.right { justify-content: flex-end; }
+
+.bs-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.bs-name svg { width: 13px; height: 13px; }
+.budget-side[data-side="w"] .bs-name { color: #f0efed; }
+.budget-side[data-side="b"] .bs-name { color: #9e9c9a; }
+
+.meter {
+  flex: 1;
+  height: 14px;
+  min-width: 60px;
+  border-radius: 999px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--green), var(--green-hi));
+  transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s;
+}
+
+.meter-fill.over { background: linear-gradient(90deg, #e6832a, var(--danger)); }
+.meter-fill.tight { background: linear-gradient(90deg, #d9a521, #f0b429); }
+
+.bs-num {
+  font-size: 13px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.bs-num.over { color: var(--danger); }
+
+.budget-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.bc-cap {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.bc-limit { font-size: 12.5px; font-weight: 700; color: var(--text); }
+
+.budget-warn {
+  margin: 0;
+  padding: 11px 22px;
+  background: rgba(202, 52, 49, 0.16);
+  border-bottom: 1px solid rgba(202, 52, 49, 0.45);
+  color: #f0a5a3;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+/* -------------------------------------------------------- draft grid -- */
+
+.draft-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr minmax(230px, 300px) 1fr;
+  gap: 20px;
+  padding: 22px;
+  align-items: start;
+}
+
+.army-col h2,
+.pool-col h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 800;
+}
+.army-col h2 svg { width: 14px; height: 14px; }
+.army-col[data-side="w"] h2 svg { color: #f0efed; }
+.army-col[data-side="b"] h2 { justify-content: flex-end; }
+.army-col[data-side="b"] h2 svg { color: #9e9c9a; }
+
+.army-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* a standard piece type — the drop target for a custom piece */
+.army-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 11px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+}
+
+.army-row.drop-over {
+  border-color: var(--green);
+  background: rgba(118, 150, 86, 0.16);
+  transform: scale(1.015);
+}
+
+.army-row.locked { opacity: 0.62; }
+.army-row.locked .ar-sprite { filter: grayscale(0.6); }
+
+.ar-sprite {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.ar-sprite img { width: 88%; height: 88%; object-fit: contain; }
+
+.ar-id { flex: 1; min-width: 0; }
+.ar-name { display: block; font-size: 14px; font-weight: 800; }
+.ar-sub {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ar-count {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ar-cost {
+  font-size: 12.5px;
+  font-weight: 900;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(129, 182, 76, 0.16);
+  color: var(--accent);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ar-cost.over { background: rgba(202, 52, 49, 0.2); color: var(--danger-hover); }
+.ar-cost.bump { animation: costBump 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+@keyframes costBump {
+  from { transform: scale(1.35); }
+  to { transform: scale(1); }
+}
+
+/* ------------------------------------------------------- draft pool --- */
+
+.pool-col {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 15px;
+  box-shadow: var(--shadow);
+}
+
+.pool {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 12px;
+  min-height: 120px;
+}
+
+.pool-piece {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: grab;
+  transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+}
+.pool-piece:hover {
+  border-color: var(--green);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+}
+.pool-piece:active { cursor: grabbing; }
+.pool-piece.dragging { opacity: 0.45; }
+
+.pp-icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.pp-icon img { width: 90%; height: 90%; object-fit: contain; }
+.pp-icon span { font-size: 15px; font-weight: 900; color: var(--muted); }
+
+.pp-id { flex: 1; min-width: 0; }
+.pp-name {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pp-move {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pp-val {
+  font-size: 12.5px;
+  font-weight: 900;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(129, 182, 76, 0.16);
+  color: var(--accent);
+  flex: none;
+}
+
+.pool-actions { margin-top: 14px; }
+.pool-actions .btn { width: 100%; }
+
+/* ---------------------------------------------------------- footer ---- */
+
+.draft-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 15px 22px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+.df-meta { display: flex; flex-direction: column; gap: 6px; width: 220px; }
+.df-meta .opt-label { margin: 0; }
+
+.df-go {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.btn.big {
+  padding: 15px 30px;
+  font-size: 15.5px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+}
+.btn.big svg { width: 19px; height: 19px; }
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+/* ------------------------------------------------------ responsive ---- */
+
+@media (max-width: 940px) {
+  .draft-grid { grid-template-columns: 1fr; }
+  .budget-bar { flex-wrap: wrap; gap: 10px; }
+  .budget-center { order: -1; flex-basis: 100%; }
+  .budget-side { flex: 1 1 40%; }
+  .draft-foot { flex-direction: column; align-items: stretch; }
+  .df-meta { width: auto; }
+  .df-go { justify-content: space-between; }
+}

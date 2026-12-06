@@ -759,6 +759,35 @@ html[data-theme="light"] .clock.active.low {
 
 .modal.small { width: min(380px, 100%); text-align: center; }
 
+/* received custom-piece bundle (spec §6, phase 4) */
+#modal-bundle .modal { width: min(430px, 100%); text-align: left; }
+#modal-bundle h2 { text-align: left; font-size: 18px; }
+
+.bundle-list {
+  list-style: none;
+  margin: 14px 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  max-height: 34vh;
+  overflow-y: auto;
+}
+.bundle-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  text-align: left;
+}
+.bundle-list li b { font-size: 13.5px; }
+.bundle-list li small { font-size: 11.5px; color: var(--muted); }
+
+#bundle-status { min-height: 18px; }
+#bundle-actions { justify-content: flex-end; }
+
 .modal h2 {
   margin: 0 0 18px;
   font-size: 21px;

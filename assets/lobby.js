@@ -52,6 +52,7 @@
       { id: "computer", label: "Play Computer", icon: "cpu", href: "game.html?mode=ai" },
       { id: "analyze", label: "Analyze Board", icon: "bar-chart-3", href: "game.html?review=last" },
       { id: "custom", label: "Piece Workshop", icon: "hammer", href: "construction.html" },
+      { id: "draft", label: "Custom Match", icon: "swords", href: "draft.html" },
       { id: "settings", label: "Settings", icon: "settings", action: "settings" },
     ],
     puzzles: [

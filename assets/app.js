@@ -292,10 +292,26 @@
     selTc = settings.tc;
     selVariant = settings.variant || "standard";
     selAnalyze = !!settings.analyze;
+
+    // a pending Workshop draft unlocks the Custom variant for P2P (spec §1:
+    // custom pieces are never offered alongside the AI)
+    var sel = $("sel-variant");
+    var customOpt = sel.querySelector('option[value="custom"]');
+    if (S.customMatch && !customOpt) {
+      customOpt = document.createElement("option");
+      customOpt.value = "custom";
+      customOpt.textContent = "Custom (Workshop)";
+      sel.appendChild(customOpt);
+    } else if (!S.customMatch && customOpt) {
+      customOpt.remove();
+      if (selVariant === "custom") selVariant = "standard";
+    }
+
     selectSeg("seg-level", String(selLevel));
     selectSeg("seg-side", selSide);
     selectSeg("seg-tc", selTc);
-    $("sel-variant").value = selVariant;
+    sel.value = selVariant;
+    if (sel.value !== selVariant) { selVariant = "standard"; sel.value = "standard"; }
     $("opt-analyze").checked = selAnalyze;
     updateNewGameUI();
     openModal("modal-new");
@@ -361,7 +377,8 @@
     if (S.variant !== "crazyhouse") {
       data.cap[color].forEach(function (p) {
         var img = document.createElement("img");
-        img.src = Themes.pieceUrl(settings.pieces, E.colorOf(p) + p.toLowerCase());
+        // custom Workshop pieces carry their own imported icon
+        img.src = UI.iconFor(p);
         img.alt = p;
         wrap.appendChild(img);
       });
@@ -846,6 +863,8 @@
       startFen: rec.startFen || undefined,
       analyze: false,
       review: true,
+      customs: rec.customs || null,
+      roster: rec.roster || null,
     });
 
     // replay the recorded moves onto the archived start position
@@ -874,6 +893,7 @@
 
     S.running = false;
     UI.setOrientation(S.orientation);
+    UI.setCustoms(S.customs, game.letters);
     UI.setBoard(game.board);
     UI.setInteractive(false);
     closeGameModals();
@@ -1046,8 +1066,18 @@
     S.onlineNames = null;
     S.tcInf = tc.base === Infinity;
     S.running = tc.base !== Infinity;
+    // Workshop pieces travel with the game so replay/review can rebuild them
+    S.customs = cfg.customs || null;
+    S.roster = cfg.roster || null;
+    if (S.variant === "custom" && !S.customs) S.customs = [];
+    if (S.customs && S.customs.length) S.variant = "custom";
 
-    game = new E.ChessGame(S.startFen, { variant: S.variant });
+    game = new E.ChessGame(S.startFen, {
+      variant: S.variant,
+      customs: S.customs || [],
+      roster: S.roster || null,
+    });
+    S.startFen = game.fen(); // roster swap is already applied
     S.fens = [S.startFen];
     AI.cancel();
 
@@ -1078,6 +1108,8 @@
 
     newTurnClock();
     UI.setOrientation(S.orientation);
+    // custom letters must be registered before the first paint
+    UI.setCustoms(S.customs, game.letters);
     UI.setBoard(game.board);
     UI.setHighlights({ selected: null, targets: [], lastMove: null, check: null });
     UI.setInteractive(myTurn());
@@ -1093,6 +1125,23 @@
     Sound.start();
     if (S.mode === "online" && Net.isHost()) broadcastState();
     maybeScheduleAI();
+  }
+
+  /**
+   * Read the draft.html setup. Consumed once — the key is cleared so a plain
+   * reload does not silently restart the same custom match.
+   * @returns {?{customs:Array,roster:Object,tc:string,mode:string}}
+   */
+  function loadCustomMatch() {
+    var raw = null;
+    try { raw = global.localStorage.getItem("chess.custommatch"); } catch (e) { return null; }
+    if (!raw) return null;
+    try { global.localStorage.removeItem("chess.custommatch"); } catch (e2) {}
+    var cfg;
+    try { cfg = JSON.parse(raw); } catch (e3) { return null; }
+    if (!cfg || !Array.isArray(cfg.customs) || !cfg.customs.length) return null;
+    if (Date.now() - (cfg.ts || 0) > 30 * 60 * 1000) return null; // stale draft
+    return cfg;
   }
 
   /** Host-side rematch: swap colours and re-seat everyone. */
@@ -1298,6 +1347,9 @@
       marks: S.marks.slice(),
       evals: S.evals.slice(),
       analyzed: !!S.analyze,
+      // Workshop pieces: without these the archived board cannot be rebuilt
+      customs: S.customs && S.customs.length ? S.customs : null,
+      roster: S.roster || null,
     });
 
     S.matchId = id;
@@ -1441,6 +1493,14 @@
   function maybeScheduleAI() {
     if (S.mode !== "ai" || S.over || !S.started || S.viewPly != null) return;
     if (S.reviewMode) return;
+    // spec §1 — the AI is bypass-locked for custom pieces: their dynamic
+    // timelines would pathfind-loop and crash the static evaluation.
+    if (S.variant === "custom" || (S.customs && S.customs.length)) {
+      S.mode = "local";
+      renderPlayers();
+      renderActions();
+      return;
+    }
     if (game.turn === S.mySide) return;
 
     S.thinking = true;
@@ -1478,6 +1538,9 @@
       variant: S.variant,
       startFen: S.startFen,
       analyze: S.analyze,
+      // Workshop pieces: the guest rebuilds the board from these
+      customs: S.customs && S.customs.length ? S.customs : null,
+      roster: S.roster || null,
     };
   }
 
@@ -1506,6 +1569,12 @@
     var newVariant = st.variant || S.variant || "standard";
     var newStartFen = st.startFen || E.startFen(newVariant);
     var newAnalyze = st.analyze != null ? !!st.analyze : S.analyze;
+    if (st.customs && st.customs.length) {
+      S.customs = st.customs;
+      S.roster = st.roster || null;
+      newVariant = "custom";
+      S.variant = "custom";
+    }
     var variantChanged = newVariant !== S.variant || newStartFen !== S.startFen;
     var analyzeChanged = newAnalyze !== S.analyze;
     S.variant = newVariant;
@@ -1557,7 +1626,11 @@
     S.marks = [];
     S.dropType = null;
 
-    game = new E.ChessGame(S.startFen, { variant: S.variant });
+    game = new E.ChessGame(S.startFen, {
+      variant: S.variant,
+      customs: S.customs || [],
+      roster: null, // the host already applied it — startFen has the letters
+    });
     S.fens = [S.startFen];
     (st.moves || []).forEach(function (san) {
       var mv = game.move(san);
@@ -1568,6 +1641,7 @@
     newTurnClock();
 
     UI.setOrientation(S.orientation);
+    UI.setCustoms(S.customs, game.letters);
     UI.setBoard(game.board);
     UI.setHighlights({ selected: null, targets: [], lastMove: null, check: null });
     UI.setInteractive(myTurn());
@@ -1637,6 +1711,27 @@
       case "rematch":
         if (S.over) hostRematch();
         break;
+      // ---- custom bundle handshake (spec §6) ----
+      case "bundle-request": {
+        if (!S.customMatch || !global.Bundle) break;
+        var pay = Bundle.buildPayload(S.customMatch.customs, bundleAuthor());
+        Net.broadcast(pay);
+        break;
+      }
+      case "lobby-ready":
+        // both sides have the bundle registered — start the match
+        if (S.bundleWait) {
+          S.bundleWait = false;
+          Net.broadcast(Bundle.ready());
+          startCustomOnline();
+        }
+        break;
+      case "bundle-failure":
+        S.bundleWait = false;
+        toast((data.from || "Opponent") + " declined the piece bundle");
+        Net.broadcast({ type: "system", text: "Custom match cancelled — bundle declined" });
+        closeModal("modal-room");
+        break;
       default:
         break;
     }
@@ -1692,9 +1787,124 @@
         toast(m.text || "");
         addChat(m.text || "", null, true);
         break;
+      // ---- custom bundle handshake (spec §6) ----
+      case "bundle-manifest":
+        onBundleManifest(m);
+        break;
+      case "bundle-payload":
+        onBundlePayload(m);
+        break;
+      case "lobby-ready":
+        // the host has registered too — the state broadcast follows
+        break;
       default:
         break;
     }
+  }
+
+  /* --------------------------------------- custom bundle (spec §6) ----- */
+
+  function bundleAuthor() {
+    return (S.onlineNames && (S.onlineNames.w || S.onlineNames.b)) ||
+           Net.myName() || "Opponent";
+  }
+
+  /** Phase 1 (guest): cached hash means skip straight to ready. */
+  function onBundleManifest(msg) {
+    if (!global.Bundle) return;
+    if (Bundle.isCached(msg.hash)) {
+      Net.send(Bundle.ready());
+      toast("Bundle already cached — no download needed");
+      return;
+    }
+    Net.send({ type: Bundle.MSG.REQUEST, bundleId: msg.bundleId, hash: msg.hash });
+  }
+
+  /** Phase 3+4 (guest): validate, then ask the player before importing. */
+  function onBundlePayload(msg) {
+    if (!global.Bundle) return;
+    var res = Bundle.validate(msg);
+
+    $("bundle-title").textContent = "Opponent custom piece bundle received";
+    $("bundle-sub").textContent =
+      (msg.pieces && msg.pieces.length ? msg.pieces.length + " piece" +
+        (msg.pieces.length === 1 ? "" : "s") : "Bundle") +
+      " from " + (msg.author || "your opponent");
+
+    var list = $("bundle-list");
+    list.innerHTML = "";
+    if (res.ok) {
+      res.pieces.forEach(function (p) {
+        var li = document.createElement("li");
+        var nm = document.createElement("b");
+        nm.textContent = p.name;
+        var mv = document.createElement("small");
+        mv.textContent = summarizePiece(p) + " · " + Pieces.value(p) + " pts";
+        li.appendChild(nm);
+        li.appendChild(mv);
+        list.appendChild(li);
+      });
+      $("bundle-status").textContent = "Validated — 3-pass security check passed.";
+      $("bundle-actions").hidden = false;
+    } else {
+      $("bundle-status").textContent = "Rejected: " + res.reason;
+      $("bundle-actions").hidden = true;
+      Net.send(Bundle.failure(res.reason));
+      setTimeout(function () { closeModal("modal-bundle"); }, 1800);
+      toast("Bundle rejected — " + res.reason);
+      return;
+    }
+
+    $("btn-bundle-accept").onclick = function () {
+      var again = Bundle.importBundle(msg, res);
+      closeModal("modal-bundle");
+      if (!again.ok) {
+        Net.send(Bundle.failure(again.reason));
+        toast("Could not save the bundle — " + again.reason);
+        return;
+      }
+      Net.send(Bundle.ready());
+      toast("Bundle accepted and imported");
+    };
+    $("btn-bundle-decline").onclick = function () {
+      closeModal("modal-bundle");
+      Net.send(Bundle.failure("declined by player"));
+      toast("Bundle declined");
+      backToIdle();
+    };
+
+    openModal("modal-bundle");
+    Sound.notify();
+  }
+
+  function summarizePiece(p) {
+    var tl = p.timeline || [];
+    var names = [];
+    for (var i = 0; i < tl.length; i++) {
+      var found = null;
+      var all = (global.Pieces && Pieces.ACTIONS) || [];
+      for (var j = 0; j < all.length; j++) if (all[j].type === tl[i].type) found = all[j];
+      names.push(found ? found.label : tl[i].type);
+    }
+    return names.join(" + ") || "no movement";
+  }
+
+  /** Host: start a P2P custom match once both sides hold the bundle. */
+  function startCustomOnline() {
+    var po = S.customMatch;
+    if (!po) return;
+    closeModal("modal-room");
+    startGame({
+      mode: "online",
+      tc: po.tc || settings.tc || "10+0",
+      hostSide: po.hostSide || selSide || "w",
+      guestName: S.guestName || "Opponent",
+      variant: "custom",
+      analyze: selAnalyze,
+      customs: po.customs,
+      roster: po.roster,
+    });
+    toast("Bundle synced — custom match starting");
   }
 
   // ------------------------------------------------------------- wiring ----
@@ -1787,6 +1997,9 @@
           tc: selTc,
           variant: selVariant,
           analyze: selAnalyze,
+          // spec §6: the host broadcasts its bundle when a guest connects
+          customs: S.customMatch && selVariant === "custom" ? S.customMatch.customs : null,
+          roster: S.customMatch && selVariant === "custom" ? S.customMatch.roster : null,
         };
         // seat ourselves before any guest connects
         Net.setHostSide(S.pendingOnline.hostSide);
@@ -1947,6 +2160,22 @@
             guestName = guestName + " (2)";
             if (d.conn) d.conn.name = guestName;
           }
+
+          // spec §6 — a custom match exchanges the bundle BEFORE play starts
+          if (S.pendingOnline.customs && global.Bundle) {
+            S.guestName = guestName;
+            S.customMatch = {
+              customs: S.pendingOnline.customs,
+              roster: S.pendingOnline.roster,
+              tc: S.pendingOnline.tc,
+              hostSide: S.pendingOnline.hostSide,
+            };
+            S.bundleWait = true;
+            Net.broadcast(Bundle.buildManifest(S.customMatch.customs, bundleAuthor()));
+            addChat("Sharing piece bundle with " + guestName + "\u2026", null, true);
+            return; // resumed by the guest's lobby-ready
+          }
+
           var hostSide = S.pendingOnline.hostSide;
           var tc = S.pendingOnline.tc;
           var variant = S.pendingOnline.variant;
@@ -2179,10 +2408,12 @@
     //   ?mode=ai&tc=3+2       — lobby quick-play buttons
     //   ?mode=online          — lobby "Play Online"
     //   ?review=<id>|last     — open an archived match for analysis
+    //   ?custom=1             — a drafted Workshop match (draft.html)
     var params = new URLSearchParams(location.search);
     var joinCode = params.get("join");
     var reviewId = params.get("review");
     var mode = params.get("mode");
+    var customMatch = params.get("custom") === "1" ? loadCustomMatch() : null;
 
     if (reviewId) {
       openReview(reviewId);
@@ -2194,6 +2425,30 @@
       updateNewGameUI();
       $("join-code").value = joinCode.toUpperCase();
       setTimeout(function () { $("btn-join-room").focus(); }, 150);
+    } else if (customMatch) {
+      // spec §1: custom pieces are locked to local / P2P — never the AI
+      S.customMatch = customMatch;
+      if (mode === "online") {
+        // P2P: create a room and run the bundle handshake before play (§6)
+        settings.mode = "online";
+        saveSettings();
+        openNewGame();
+        selMode = "online";
+        selVariant = "custom";
+        $("sel-variant").value = "custom";
+        updateNewGameUI();
+        toast("Custom match — your bundle is shared on connect");
+      } else {
+        startGame({
+          mode: "local",
+          level: settings.level,
+          tc: customMatch.tc || settings.tc || "10+0",
+          variant: "custom",
+          customs: customMatch.customs,
+          roster: customMatch.roster,
+        });
+        toast("Custom match — Workshop pieces on both sides");
+      }
     } else if (mode === "ai" || mode === "local" || mode === "online") {
       var tc = params.get("tc");
       if (mode === "online") {

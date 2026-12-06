@@ -54,6 +54,34 @@
     return color + piece.toLowerCase();
   }
 
+  // Custom Workshop pieces are addressed by their own board letter; they
+  // render from the icon the player imported instead of a sprite file.
+  var customByLetter = {}; // "A" -> { icon, name }
+
+  /** @param {Array} customs piece definitions @param {Array} letters board letters */
+  function setCustoms(customs, letters) {
+    customByLetter = {};
+    if (!customs || !letters) return;
+    for (var i = 0; i < customs.length && i < letters.length; i++) {
+      customByLetter[letters[i]] = customs[i];
+    }
+  }
+
+  /** Absolute src for a board piece — sprite URL, or the imported icon. */
+  function pieceSrc(piece) {
+    var def = customByLetter[String(piece).toUpperCase()];
+    if (def && def.icon) return def.icon;
+    return global.Themes.pieceUrl(
+      global.__pieceSet || global.Themes.DEFAULT_PIECES,
+      pieceImgName(piece)
+    );
+  }
+
+  /** True when this board letter belongs to a Workshop piece. */
+  function isCustomPiece(piece) {
+    return !!customByLetter[String(piece).toUpperCase()];
+  }
+
   // ------------------------------------------------------------ squares ---
 
   function buildSquares() {
@@ -117,9 +145,9 @@
 
   function makePieceEl(piece, sq) {
     var el = document.createElement("div");
-    el.className = "piece";
+    el.className = "piece" + (isCustomPiece(piece) ? " custom" : "");
     var img = document.createElement("img");
-    img.src = global.Themes.pieceUrl(global.__pieceSet || global.Themes.DEFAULT_PIECES, pieceImgName(piece));
+    img.src = pieceSrc(piece);
     img.alt = piece;
     img.draggable = false;
     el.appendChild(img);
@@ -241,8 +269,12 @@
       if (!!p !== !!el) { mismatch = true; break; }
       if (p && el) {
         var img = el.querySelector("img");
-        var want = pieceImgName(p);
-        if (!img || img.src.indexOf("/" + want + ".png") < 0) { mismatch = true; break; }
+        // compare against the full expected src: custom icons are data URLs,
+        // which never contain a "/<letter>.png" path to match on
+        if (!img || img.getAttribute("src") !== pieceSrc(p)) {
+          mismatch = true;
+          break;
+        }
       }
     }
     if (mismatch) renderPieces(board);
@@ -468,6 +500,9 @@
     setHints: function (v) { cb.hints = !!v; applyHighlights(); },
 
     setBoard: setBoard,
+    setCustoms: setCustoms,
+    /** Icon src for a board letter (sprite URL, or the imported custom icon). */
+    iconFor: function (piece) { return pieceSrc(piece); },
     syncAnimated: syncAnimated,
     setHighlights: setHighlights,
     setStatic: setStatic,

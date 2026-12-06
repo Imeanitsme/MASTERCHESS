@@ -33,6 +33,7 @@
     crazyhouse: { name: "Crazyhouse", desc: "Drop captured pieces back onto the board", stockfish: false },
     horde: { name: "Horde", desc: "36 white pawns vs the army", stockfish: false },
     racingkings: { name: "Racing Kings", desc: "First king to the 8th rank wins", stockfish: false },
+    custom: { name: "Custom", desc: "Workshop pieces drafted into both armies", stockfish: false },
   };
 
   // d4, e4, d5, e5 — King of the Hill goal squares
@@ -44,6 +45,496 @@
 
   function handTotal(h) {
     return h.p + h.n + h.b + h.r + h.q;
+  }
+
+  // ------------------------------------------------------- custom pieces --
+  // Each custom piece type in a match is given a unique board letter (upper =
+  // white, lower = black) so a FEN round-trips and SAN stays unambiguous.
+  var CUSTOM_LETTERS = "ACDEFGHIJLMOSTUVWXYZ"; // PNBRQK are already taken
+
+  function assignCustomLetters(n) {
+    var out = [];
+    for (var i = 0; i < n && i < CUSTOM_LETTERS.length; i++) out.push(CUSTOM_LETTERS[i]);
+    return out;
+  }
+
+  var STEP_ORTHO = [[-1, 0], [0, 1], [1, 0], [0, -1]];
+  var STEP_DIAG = [[-1, -1], [-1, 1], [1, 1], [1, -1]];
+  var LINE_ORTHO = [[[-1, 0], [1, 0]], [[0, -1], [0, 1]]]; // vertical, horizontal
+  var LINE_DIAG = [[[-1, -1], [1, 1]], [[-1, 1], [1, -1]]];
+  var RAY_8 = STEP_ORTHO.concat(STEP_DIAG);
+
+  /** Squares one step along `dirs`. */
+  function stepFrom(sq, dirs) {
+    var out = [];
+    var r0 = sq >> 3, c0 = sq & 7;
+    for (var i = 0; i < dirs.length; i++) {
+      var r = r0 + dirs[i][0], c = c0 + dirs[i][1];
+      if (r < 0 || r > 7 || c < 0 || c > 7) continue;
+      out.push(r * 8 + c);
+    }
+    return out;
+  }
+
+  /** Directions are board-absolute; mirror them vertically for black so a
+   *  "forward" step or vector points the same way for both sides. */
+  function mirrorDirs(dirs, color) {
+    if (color !== BLACK) return dirs;
+    var out = [];
+    for (var i = 0; i < dirs.length; i++) out.push([-dirs[i][0], dirs[i][1]]);
+    return out;
+  }
+
+  function clampCount(v, max) {
+    var n = parseInt(v, 10);
+    if (isNaN(n)) return max;
+    return Math.max(1, Math.min(max, n));
+  }
+
+  function defHas(def, types) {
+    var tl = def.timeline || [];
+    for (var i = 0; i < tl.length; i++) {
+      if (types.indexOf(tl[i].type) >= 0) return true;
+    }
+    return false;
+  }
+
+  /** Point value of a board piece, for the `target_value` condition. */
+  function squareValue(g, p) {
+    var v = PIECE_VALUES[String(p).toLowerCase()];
+    if (v !== undefined) return v;
+    var d = g.customByType[String(p).toUpperCase()];
+    return d && d.value != null ? d.value : 1;
+  }
+
+  /** Numeric block parameter with an explicit default and clamp. */
+  function numParam(v, def, min, max) {
+    var n = parseInt(v, 10);
+    if (isNaN(n)) return def;
+    return Math.max(min, Math.min(max, n));
+  }
+
+  /**
+   * Walk `dirs` from `sq` up to `maxDist` squares.
+   *  - a blocking piece is included as a landing square, then the ray stops,
+   *    unless `pass` is set (Jump / leap_over_obstacles), which runs to the
+   *    edge and lets the piece land beyond its own army.
+   */
+  function rayFrom(g, sq, dirs, maxDist, pass) {
+    var b = g.board;
+    var out = [];
+    var r0 = sq >> 3, c0 = sq & 7;
+    for (var i = 0; i < dirs.length; i++) {
+      var dr = dirs[i][0], dc = dirs[i][1];
+      for (var k = 1; k <= maxDist; k++) {
+        var r = r0 + dr * k, c = c0 + dc * k;
+        if (r < 0 || r > 7 || c < 0 || c > 7) break;
+        var t = r * 8 + c;
+        out.push(t);
+        if (b[t] && !pass) break;
+      }
+    }
+    return out;
+  }
+
+  // -------------------------------------------------- tags & regions ----
+
+  /** Is an active tag present on `sq`? Durations count down in plies. */
+  function tagActive(g, sq, name) {
+    var t = g.tags && g.tags[sq];
+    if (!t || t[name] == null) return false;
+    return g._history.length < t[name];
+  }
+
+  /** Apply a tag for `duration` plies (0/undefined = permanent). */
+  function setTag(g, sq, name, duration) {
+    if (!g.tags) return;
+    var t = g.tags[sq];
+    if (!t) { t = g.tags[sq] = {}; }
+    var dur = parseInt(duration, 10);
+    t[name] = dur > 0 ? g._history.length + 1 + dur : Infinity;
+  }
+
+  function clearTag(g, sq, name) {
+    if (!g.tags || !g.tags[sq]) return;
+    delete g.tags[sq][name];
+  }
+
+  /** Board regions used by the BOARD REGION FILTER (spec: region filter). */
+  function inRegion(region, sq, color) {
+    var row = sq >> 3, col = sq & 7;
+    switch (region) {
+      case "home": return color === WHITE ? row >= 6 : row <= 1;
+      case "enemy_territory": return color === WHITE ? row <= 3 : row >= 4;
+      case "center": return (row === 3 || row === 4) && (col === 3 || col === 4);
+      case "back_rank": return row === 0 || row === 7;
+      case "enemy_back_rank": return color === WHITE ? row === 0 : row === 7;
+      default: return true;
+    }
+  }
+
+  /**
+   * Per-block condition (the TAG CHECK / region filters). Evaluated against
+   * the ORIGIN square, since a block describes what the piece itself may do.
+   * `target_region` is checked separately against each candidate square.
+   */
+  function blockWhenActive(g, block, originSq, color) {
+    var w = block && block.when;
+    if (!w) return true;
+    if (w.has_moved === true && !g.cmoved[originSq]) return false;
+    if (w.has_moved === false && g.cmoved[originSq]) return false;
+    if (w.tag && !tagActive(g, originSq, w.tag)) return false;
+    if (w.region && !inRegion(w.region, originSq, color)) return false;
+    return true;
+  }
+
+  /**
+   * Squares the custom piece on `sq` can reach with one block of its timeline.
+   * `pass` (from a Jump block) is the global pass-through flag; a block may
+   * also set `leap_over_obstacles` or `requires_path_clear: false` itself.
+   */
+  function blockDests(g, sq, block, pass, color) {
+    var ty = block.type;
+    var p = block.params || {};
+    var i, dirs, out;
+
+    // a block can opt out of path clearing on its own (spec: STEP / RAYCAST)
+    var blockPass =
+      pass ||
+      p.leap_over_obstacles === true ||
+      p.requires_path_clear === false;
+
+    if (ty === "step_ortho" || ty === "step_diag" || ty === "slide_ortho" || ty === "slide_diag") {
+      var isSlide = ty.indexOf("slide") === 0;
+      var maxDist = numParam(p.max_distance, isSlide ? 8 : 1, 1, 7);
+      if (ty === "step_ortho") {
+        dirs = mirrorDirs(STEP_ORTHO.slice(0, clampCount(p.dirs, 4)), color);
+      } else if (ty === "step_diag") {
+        dirs = mirrorDirs(STEP_DIAG.slice(0, clampCount(p.dirs, 4)), color);
+      } else {
+        var lines = (ty === "slide_ortho" ? LINE_ORTHO : LINE_DIAG)
+          .slice(0, clampCount(p.lines, 2));
+        dirs = [];
+        for (i = 0; i < lines.length; i++) dirs = dirs.concat(lines[i]);
+        dirs = mirrorDirs(dirs, color);
+      }
+      return rayFrom(g, sq, dirs, maxDist, blockPass);
+    }
+    if (ty === "knight") return stepFrom(sq, KNIGHT_DELTAS);
+    if (ty === "vector") {
+      var vs = p.vectors || [];
+      out = [];
+      for (i = 0; i < vs.length; i++) {
+        if (!Array.isArray(vs[i]) || vs[i].length < 2) continue;
+        var dr = vs[i][1], dc = vs[i][0];
+        if (color === BLACK) dr = -dr;
+        var r = (sq >> 3) + dr, c = (sq & 7) + dc;
+        if (r < 0 || r > 7 || c < 0 || c > 7) continue;
+        out.push(r * 8 + c);
+      }
+      return out;
+    }
+    if (ty === "jump") {
+      // "Jump N <dir>": leap N squares along each ray, ignoring blockers.
+      var dist = clampCount(p.dist, 7);
+      var jd = p.all ? RAY_8 : STEP_ORTHO;
+      jd = mirrorDirs(jd, color);
+      out = [];
+      for (i = 0; i < jd.length; i++) {
+        for (var k = 1; k <= dist; k++) {
+          var r2 = (sq >> 3) + jd[i][0] * k, c2 = (sq & 7) + jd[i][1] * k;
+          if (r2 < 0 || r2 > 7 || c2 < 0 || c2 > 7) break;
+          out.push(r2 * 8 + c2);
+        }
+      }
+      return out;
+    }
+    if (ty === "teleport") {
+      out = [];
+      for (i = 0; i < 64; i++) if (!g.board[i]) out.push(i);
+      return out;
+    }
+    return [];
+  }
+
+  /** Is the piece on `sq` frozen by an adjacent enemy AOE piece? */
+  function frozenByAOE(g, sq, color) {
+    if (!g.customs.length) return false;
+    var b = g.board;
+    var r0 = sq >> 3, c0 = sq & 7;
+    for (var i = 0; i < RAY_8.length; i++) {
+      var r = r0 + RAY_8[i][0], c = c0 + RAY_8[i][1];
+      if (r < 0 || r > 7 || c < 0 || c > 7) continue;
+      var p = b[r * 8 + c];
+      if (!p || colorOf(p) === color) continue;
+      var d = g.customByType[p.toUpperCase()];
+      if (d && defHas(d, ["aoe", "ranged_aoe"])) return true;
+    }
+    return false;
+  }
+
+  /**
+   * All moves for the custom piece on `sq` (owner `color`), following its
+   * timeline left-to-right: each block expands the set of squares the piece
+   * could stand on, captures terminate their own path, and whatever survives
+   * every block becomes a quiet destination.
+   *
+   * @returns {Array<{from,to,captured,piece,color,promotion,flags,drop}>}
+   */
+  function customDests(g, sq, color) {
+    var b = g.board;
+    var piece = b[sq];
+    if (!piece) return [];
+    var def = g.customByType[piece.toUpperCase()];
+    if (!def) return [];
+    var us = color;
+    var them = opposite(color);
+    var tl = def.timeline || [];
+    var conds = def.conditions || [];
+    var out = [];
+    var i;
+
+    // conditions gate the piece as a whole
+    for (i = 0; i < conds.length; i++) {
+      if (conds[i].type === "first_move" && g.cmoved[sq]) return out;
+      if (conds[i].type === "cooldown" && g._history.length < g.clock[sq]) return out;
+    }
+
+    var pass = defHas(def, ["jump"]);
+    var ranged = defHas(def, ["ranged", "ranged_aoe"]);
+    var extra = defHas(def, ["extra_turn"]);
+    var xflag = extra ? "x" : "";
+
+    var tv = null;
+    for (i = 0; i < conds.length; i++) {
+      if (conds[i].type === "target_value") tv = conds[i].params && conds[i].params.values;
+    }
+    function capOk(p) {
+      if (!tv || !tv.length) return true;
+      return tv.indexOf(squareValue(g, p)) >= 0;
+    }
+
+    function mk(to, captured, flags, extra) {
+      var m = {
+        from: sq, to: to, piece: piece, color: us,
+        captured: captured || null, promotion: null,
+        flags: flags + xflag, drop: null,
+      };
+      if (extra) for (var key in extra) m[key] = extra[key];
+      return m;
+    }
+
+    // ranged captures strike from where the piece stands and never relocate
+    function collectRanged() {
+      var hits = {};
+      var o = sq;
+      for (var d = 0; d < RAY_8.length; d++) {
+        var r = (o >> 3) + RAY_8[d][0], c = (o & 7) + RAY_8[d][1];
+        while (r >= 0 && r <= 7 && c >= 0 && c <= 7) {
+          var t = r * 8 + c;
+          var occ = b[t];
+          if (occ) {
+            if (colorOf(occ) === them && capOk(occ) && !hits[t]) {
+              hits[t] = 1;
+              out.push(mk(t, occ, "cR"));
+            }
+            break; // any piece ends the line of fire
+          }
+          r += RAY_8[d][0];
+          c += RAY_8[d][1];
+        }
+      }
+    }
+
+    var frontier = [sq];
+
+    // DISPLACE: the mover lands on a friendly piece and shoves it onward.
+    // Terminal like a ranged strike — evaluated from the origin.
+    function collectDisplace(block) {
+      var p = block.params || {};
+      if (!Array.isArray(p.direction) || p.direction.length < 2) return;
+      var dr = p.direction[1], dc = p.direction[0];
+      if (us === BLACK) dr = -dr; // mirror so "forward" means the same for both
+      var dist = numParam(p.distance, 1, 1, 7);
+      var range = numParam(p.range, 1, 1, 7);
+
+      var r0 = sq >> 3, c0 = sq & 7;
+      // everything between the mover and the piece being shoved must be empty
+      for (var k = 1; k < range; k++) {
+        if (b[(r0 + dr * k) * 8 + (c0 + dc * k)]) return;
+      }
+      var tr = r0 + dr * range, tc = c0 + dc * range;
+      if (tr < 0 || tr > 7 || tc < 0 || tc > 7) return;
+      var targetSq = tr * 8 + tc;
+      var occ = b[targetSq];
+      if (!occ || colorOf(occ) !== us) return; // only your own pieces
+
+      // the shoved piece needs `dist` clear squares beyond itself
+      var land = -1;
+      for (var j = 1; j <= dist; j++) {
+        var lr = tr + dr * j, lc = tc + dc * j;
+        if (lr < 0 || lr > 7 || lc < 0 || lc > 7) return; // no room
+        land = lr * 8 + lc;
+        if (b[land]) return;
+      }
+      if (land < 0) return;
+      for (var q = 0; q < out.length; q++) if (out[q].to === targetSq) return;
+      out.push(mk(targetSq, null, "D", { push: { sq: land, at: targetSq } }));
+    }
+
+    for (i = 0; i < tl.length; i++) {
+      var ty = tl[i].type;
+      if (ty === "aoe" || ty === "extra_turn") continue; // passive
+      if (ty === "ranged" || ty === "ranged_aoe") { collectRanged(); continue; }
+      if (ty === "displace") { collectDisplace(tl[i]); continue; }
+
+      // per-block TAG CHECK / region filter — the piece must qualify here
+      if (!blockWhenActive(g, tl[i], sq, us)) continue;
+
+      var next = [];
+      var added = {};
+      for (var f = 0; f < frontier.length; f++) {
+        var dests = blockDests(g, frontier[f], tl[i], pass, us);
+        for (var k = 0; k < dests.length; k++) {
+          var d = dests[k];
+          if (tl[i].when && tl[i].when.target_region &&
+              !inRegion(tl[i].when.target_region, d, us)) continue;
+          var occ2 = b[d];
+          if (occ2 && colorOf(occ2) === us) continue; // never land on own piece
+          if (occ2) {
+            if (capOk(occ2)) out.push(mk(d, occ2, "c")); // a capture ends the path
+          } else if (!added[d]) {
+            added[d] = true;
+            next.push(d);
+          }
+        }
+      }
+      frontier = next;
+      if (!frontier.length) break;
+    }
+
+    for (i = 0; i < frontier.length; i++) {
+      if (frontier[i] !== sq) out.push(mk(frontier[i], null, ""));
+    }
+    return out;
+  }
+
+  // --------------------------------------------------------- triggers ---
+
+  /** Resolve a piece spec: a standard letter, or a custom piece id. */
+  function resolveLetter(g, spec, color) {
+    if (!spec) return null;
+    var s = String(spec);
+    if (s.length === 1 && "pnbrqkPNBRQK".indexOf(s) >= 0) {
+      var t = s.toLowerCase();
+      return color === WHITE ? t.toUpperCase() : t;
+    }
+    for (var i = 0; i < g.customs.length; i++) {
+      if (g.customs[i].id === s) {
+        var letter = g.letters[i];
+        return color === WHITE ? letter : letter.toLowerCase();
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Run a piece's ON_MOVE_EXECUTE / ON_CAPTURE blocks. Only ever called for
+   * a real move (never during a legality trial), so side effects are safe.
+   * @returns {Array} effect records for _unmake to reverse
+   */
+  function runTriggers(g, move) {
+    var effects = [];
+    if (!g.customs.length || move.drop != null) return effects;
+    // a ranged strike leaves the mover on its origin square
+    var moverSq = move.flags.indexOf("R") >= 0 ? move.from : move.to;
+    var letter = g.board[moverSq];
+    if (!letter) return effects;
+    var def = g.customByType[String(letter).toUpperCase()];
+    if (!def || !def.triggers) return effects;
+
+    var blocks = (def.triggers.on_move_execute || []).slice();
+    if (move.captured && def.triggers.on_capture) {
+      blocks = blocks.concat(def.triggers.on_capture);
+    }
+    for (var i = 0; i < blocks.length; i++) {
+      runEffectBlock(g, blocks[i], moverSq, move, effects);
+    }
+    return effects;
+  }
+
+  function runEffectBlock(g, block, sq, move, effects) {
+    if (!block || !block.type) return;
+    var p = block.params || {};
+    var i;
+
+    if (block.type === "add_tag" || block.type === "remove_tag") {
+      var name = String(p.tag || "").slice(0, 32);
+      if (!name) return;
+      var targets = [sq];
+      if (p.target === "adjacent") {
+        targets = [];
+        for (i = 0; i < RAY_8.length; i++) {
+          var r = (sq >> 3) + RAY_8[i][0], c = (sq & 7) + RAY_8[i][1];
+          if (r < 0 || r > 7 || c < 0 || c > 7) continue;
+          var n = r * 8 + c;
+          if (g.board[n]) targets.push(n);
+        }
+      }
+      for (i = 0; i < targets.length; i++) {
+        var tsq = targets[i];
+        // from/to are restored from the move snapshot; other squares need
+        // their own record so _unmake can put the old tags back
+        var tracked = tsq === move.from || tsq === move.to;
+        if (!tracked) {
+          var seen = false;
+          for (var e = 0; e < effects.length; e++) {
+            if (effects[e].k === "tag" && effects[e].sq === tsq) { seen = true; break; }
+          }
+          if (!seen) {
+            effects.push({
+              k: "tag", sq: tsq,
+              prev: g.tags[tsq] ? Object.assign({}, g.tags[tsq]) : null,
+            });
+          }
+        }
+        if (block.type === "add_tag") setTag(g, tsq, name, p.duration);
+        else clearTag(g, tsq, name);
+      }
+      return;
+    }
+
+    if (block.type === "transform") {
+      var next = resolveLetter(g, p.to, move.color);
+      if (!next || !g.board[sq]) return;
+      effects.push({ k: "xf", sq: sq, prev: g.board[sq] });
+      g.board[sq] = next;
+      if (next === "K" || next === "k") g.kingPos[move.color] = sq;
+      return;
+    }
+
+    if (block.type === "spawn") {
+      var spawned = resolveLetter(g, p.piece, move.color);
+      if (!spawned) return;
+      var count = numParam(p.count, 1, 1, 8);
+      var spots = [];
+      if (p.where === "adjacent") {
+        for (i = 0; i < RAY_8.length && spots.length < count; i++) {
+          var ar = (sq >> 3) + RAY_8[i][0], ac = (sq & 7) + RAY_8[i][1];
+          if (ar < 0 || ar > 7 || ac < 0 || ac > 7) continue;
+          var a = ar * 8 + ac;
+          if (!g.board[a]) spots.push(a);
+        }
+      } else if (!g.board[move.from]) {
+        spots.push(move.from); // the square it just vacated
+      }
+      for (i = 0; i < spots.length && i < count; i++) {
+        effects.push({ k: "sp", sq: spots[i], prev: g.tags[spots[i]] });
+        g.board[spots[i]] = spawned;
+        g.tags[spots[i]] = null;
+      }
+      return;
+    }
   }
 
   /** Starting FEN for a variant (chess960 gets a random position). */
@@ -191,7 +682,22 @@
     this._stack = [];
     this._history = [];
     this._keys = [];
+    // Custom pieces (Construction mode): `customs` is the array of piece
+    // definitions in this match; each is assigned a unique board letter so a
+    // FEN round-trips. `roster` swaps whole standard piece types for customs.
+    this.customs = (opts && opts.customs) || [];
+    this.roster = (opts && opts.roster) || null;
+    this.letters = assignCustomLetters(this.customs.length);
+    this.customByType = {};
+    for (var csi = 0; csi < this.customs.length; csi++) {
+      this.customByType[this.letters[csi]] = this.customs[csi];
+    }
+    this.cmoved = new Array(64).fill(false); // custom piece has moved before
+    this.clock = new Array(64).fill(0); // ply until a cooled-down piece may move
+    this.tags = new Array(64).fill(null); // sq -> { name: expiryPly }
     this.load(fen || startFen(this.variant));
+    // roster is applied after load so it can rewrite the freshly parsed board
+    if (this.roster) this.applyRoster(this.roster);
   }
 
   ChessGame.prototype.load = function (fen) {
@@ -208,7 +714,7 @@
         var ch = row[i];
         if (ch >= "1" && ch <= "8") {
           col += ch.charCodeAt(0) - 48;
-        } else if ("pnbrqkPNBRQK".indexOf(ch) >= 0) {
+        } else if ("pnbrqkPNBRQK".indexOf(ch) >= 0 || (this.customByType && this.customByType[ch.toUpperCase()])) {
           if (col > 7) throw new Error("Invalid FEN row: " + row);
           board[r * 8 + col] = ch;
           col++;
@@ -299,6 +805,10 @@
 
     this._stack = [];
     this._history = [];
+    // per-piece state must not survive a FEN reload
+    this.cmoved = new Array(64).fill(false);
+    this.clock = new Array(64).fill(0);
+    this.tags = new Array(64).fill(null);
     this._keys = [this.positionKey()];
     return this;
   };
@@ -429,6 +939,19 @@
       key += " " + handKey(this.hands.w) + " " + handKey(this.hands.b);
       key += " " + pmFen(this.pm);
     }
+    // active custom-piece tags change what is legal, so they belong in the key
+    if (this.customs.length) {
+      var tk = "";
+      for (var zi = 0; zi < 64; zi++) {
+        var tg = this.tags[zi];
+        if (!tg) continue;
+        for (var tn in tg) {
+          if (this._history.length >= tg[tn]) continue; // expired
+          tk += "," + zi + ":" + tn;
+        }
+      }
+      if (tk) key += " " + tk;
+    }
     return key;
   };
 
@@ -523,12 +1046,26 @@
         c2 += dc;
       }
     }
+    // Custom Workshop pieces: ask each of the attacker's custom pieces
+    // whether `target` is one of the squares it can strike.
+    if (this.customs.length) {
+      for (i = 0; i < 64; i++) {
+        var cp = b[i];
+        if (!cp || colorOf(cp) !== by) continue;
+        if (!this.customByType[cp.toUpperCase()]) continue;
+        if (frozenByAOE(this, i, by)) continue;
+        var cmoves = customDests(this, i, by);
+        for (var k = 0; k < cmoves.length; k++) {
+          if (cmoves[k].to === target) return true;
+        }
+      }
+    }
     return false;
   };
 
   // ------------------------------------------------------- make/unmake ----
 
-  ChessGame.prototype._make = function (move) {
+  ChessGame.prototype._make = function (move, withEffects) {
     var b = this.board;
     var v = this.variant;
     var isDrop = move.drop != null;
@@ -555,6 +1092,11 @@
       pmFrom: null,
       pmTo: null,
       pmCap: null,
+      cmFrom: null,
+      cmTo: null,
+      ckFrom: null,
+      ckTo: null,
+      turnBefore: this.turn,
     };
     if (v === "crazyhouse") {
       undo.handsW = Object.assign({}, this.hands.w);
@@ -567,6 +1109,22 @@
     var to = move.to;
     var us = move.color;
     var i;
+
+    if (this.customs.length && !isDrop) {
+      undo.cmFrom = this.cmoved[from];
+      undo.cmTo = this.cmoved[to];
+      undo.ckFrom = this.clock[from];
+      undo.ckTo = this.clock[to];
+      undo.tagsFrom = this.tags[from] ? Object.assign({}, this.tags[from]) : null;
+      undo.tagsTo = this.tags[to] ? Object.assign({}, this.tags[to]) : null;
+      if (move.push) {
+        undo.pushed = b[to];
+        undo.cmLand = this.cmoved[move.push.sq];
+        undo.ckLand = this.clock[move.push.sq];
+        undo.tagsLand = this.tags[move.push.sq]
+          ? Object.assign({}, this.tags[move.push.sq]) : null;
+      }
+    }
 
     if (isDrop) {
       // Crazyhouse drop: the piece comes from the hand onto an empty square
@@ -612,6 +1170,9 @@
 
     var isCastle =
       move.flags.indexOf("k") >= 0 || move.flags.indexOf("q") >= 0;
+    var flagsR = move.flags.indexOf("R") >= 0; // ranged: piece stays put
+    var flagsX = move.flags.indexOf("x") >= 0; // extra turn
+    var flagsD = move.flags.indexOf("D") >= 0 && move.push; // displace
 
     if (isCastle) {
       // Standard and Chess960 castling: the king always ends on g1/c1 and
@@ -636,6 +1197,16 @@
       b[destKing] = kingPiece;
       b[destRook] = rookPiece;
       this.kingPos[us] = destKing;
+      this.ep = -1;
+    } else if (flagsR) {
+      // Ranged capture: the target is destroyed but the piece never leaves
+      // its own square (spec: "without moving to its square").
+      this.ep = -1;
+    } else if (flagsD) {
+      // Displace: shove the friendly piece onward, then take its square.
+      b[move.push.sq] = b[to];
+      b[to] = b[from];
+      b[from] = null;
       this.ep = -1;
     } else {
       // move the piece
@@ -704,15 +1275,68 @@
       undo.exploded = expl;
     }
 
+    // tags travel with the piece (a shoved piece carries its tags onward)
+    if (this.customs.length && !isDrop) {
+      if (flagsR) {
+        // ranged: the piece never moved, so its tags stay put
+      } else {
+        if (flagsD) this.tags[move.push.sq] = this.tags[to];
+        this.tags[to] = this.tags[from];
+        this.tags[from] = null;
+      }
+    }
+
+    // secondary effects — only for a real move, never during a trial
+    if (withEffects && this.customs.length && !isDrop) {
+      undo.effects = runTriggers(this, move);
+    }
+
     // clocks
     if (move.piece.toUpperCase() === "P" || move.captured) this.halfmove = 0;
     else this.halfmove++;
-    if (us === BLACK) this.fullmove++;
+    if (us === BLACK && !flagsX) this.fullmove++;
 
-    this.turn = opposite(us);
+    // custom pieces: record that they have moved, and start any cooldown
+    if (this.customs.length && !isDrop) {
+      if (flagsR) {
+        this.cmoved[from] = true;
+        this.clock[from] = cooldownPly(this, move.piece, this._history.length);
+      } else if (flagsD) {
+        this.cmoved[move.push.sq] = this.cmoved[to];
+        this.clock[move.push.sq] = this.clock[to];
+        this.cmoved[from] = false;
+        this.clock[from] = 0;
+        this.cmoved[to] = true;
+        this.clock[to] = cooldownPly(this, move.piece, this._history.length);
+      } else {
+        this.cmoved[from] = false;
+        this.cmoved[to] = true;
+        this.clock[from] = 0;
+        this.clock[to] = cooldownPly(this, move.piece, this._history.length);
+      }
+    }
+
+    // Extra turn: the same side moves again (turn and clocks stay put).
+    // Extra turn: the same side moves again (turn and clocks stay put).
+    this.turn = flagsX ? us : opposite(us);
     this._countCheck(move);
     this._stack.push(undo);
   };
+
+  /** Ply index until which a custom piece with a cooldown may not move. */
+  function cooldownPly(g, pieceLetter, curPly) {
+    var def = g.customByType && g.customByType[String(pieceLetter).toUpperCase()];
+    if (!def || !def.conditions) return 0;
+    for (var i = 0; i < def.conditions.length; i++) {
+      var c = def.conditions[i];
+      if (c.type !== "cooldown") continue;
+      var turns = (c.params && c.params.turns) || 2;
+      if (turns < 2) turns = 2;
+      // one full turn each side = 2 plies, plus the turn it just used
+      return curPly + turns * 2 + 1;
+    }
+    return 0;
+  }
 
   /** Three-check: count the checks this move gives. */
   ChessGame.prototype._countCheck = function (move) {
@@ -747,6 +1371,32 @@
       this.pm[to] = undo.pmTo;
       if (undo.capturedSquare >= 0 && undo.pmCap !== null) {
         this.pm[undo.capturedSquare] = undo.pmCap;
+      }
+    }
+    if (undo.cmFrom !== null) {
+      this.cmoved[from] = undo.cmFrom;
+      this.cmoved[to] = undo.cmTo;
+      this.clock[from] = undo.ckFrom;
+      this.clock[to] = undo.ckTo;
+    }
+    if (undo.tagsFrom !== undefined) {
+      this.tags[from] = undo.tagsFrom;
+      this.tags[to] = undo.tagsTo;
+      if (move.push) {
+        this.tags[move.push.sq] = undo.tagsLand;
+        this.cmoved[move.push.sq] = undo.cmLand;
+        this.clock[move.push.sq] = undo.ckLand;
+      }
+    }
+
+    // reverse secondary effects (newest first) before the board is restored,
+    // so a transform/spawn on a move square is overwritten correctly below
+    if (undo.effects) {
+      for (var ei = undo.effects.length - 1; ei >= 0; ei--) {
+        var eff = undo.effects[ei];
+        if (eff.k === "tag") this.tags[eff.sq] = eff.prev;
+        else if (eff.k === "xf") this.board[eff.sq] = eff.prev;
+        else if (eff.k === "sp") this.board[eff.sq] = null;
       }
     }
 
@@ -789,6 +1439,11 @@
       // restore captured piece
       if (undo.capturedSquare >= 0) {
         b[undo.capturedSquare] = undo.capturedPiece;
+      }
+      // displace: the shoved piece goes back home, its landing empties
+      if (move.push) {
+        b[move.push.sq] = null;
+        b[move.push.at] = undo.pushed;
       }
     }
 
@@ -854,6 +1509,16 @@
       var row = i >> 3;
       var col = i & 7;
       var j, r2, c2, target, t;
+
+      // An enemy AOE aura — or an active `frozen` tag — locks a piece in place
+      if (frozenByAOE(this, i, us) || tagActive(this, i, "frozen")) continue;
+
+      // Custom Workshop piece: its timeline decides where it can go.
+      if (this.customByType[type]) {
+        var cMoves = customDests(this, i, us);
+        for (var cm = 0; cm < cMoves.length; cm++) moves.push(cMoves[cm]);
+        continue;
+      }
 
       if (type === "P") {
         var dir = us === WHITE ? -1 : 1;
@@ -1253,7 +1918,7 @@
     if (!found) return null;
     var move = found.move;
     move.san = found.san;
-    this._make(move);
+    this._make(move, true); // real move — run the piece's triggers
     this._history.push(move);
     this._keys.push(this.positionKey());
     return move;
@@ -1323,6 +1988,8 @@
       if (!p || p === "K" || p === "k") continue;
       var t = p.toUpperCase();
       if (t === "P" || t === "R" || t === "Q") return false;
+      // a Workshop piece is worth at least a pawn and can force mate
+      if (this.customByType[t]) return false;
       minors.push({ type: t, idx: i });
     }
     if (minors.length === 0) return true;
@@ -1333,6 +2000,41 @@
       }
     }
     return false;
+  };
+
+  /**
+   * Swap whole standard piece types for Workshop pieces (spec §5 — dragging a
+   * custom piece onto a type replaces every instance of it on that side).
+   * @param {Object} roster { w: { B: pieceId, ... }, b: { ... } }
+   */
+  ChessGame.prototype.applyRoster = function (roster) {
+    if (!roster || !this.customs.length) return this;
+    var colors = [WHITE, BLACK];
+    for (var ci = 0; ci < colors.length; ci++) {
+      var color = colors[ci];
+      var map = roster[color];
+      if (!map) continue;
+      for (var stdType in map) {
+        var want = String(map[stdType]);
+        var letterIdx = -1;
+        for (var li = 0; li < this.customs.length; li++) {
+          if (this.customs[li].id === want) { letterIdx = li; break; }
+        }
+        if (letterIdx < 0) continue;
+        var letter = this.letters[letterIdx];
+        var from = color === WHITE ? stdType.toUpperCase() : stdType.toLowerCase();
+        var to = color === WHITE ? letter : letter.toLowerCase();
+        for (var s = 0; s < 64; s++) {
+          if (this.board[s] === from) {
+            this.board[s] = to;
+            this.cmoved[s] = false;
+            this.clock[s] = 0;
+          }
+        }
+      }
+    }
+    this._keys = [this.positionKey()];
+    return this;
   };
 
   ChessGame.prototype.repetitionCount = function (key) {

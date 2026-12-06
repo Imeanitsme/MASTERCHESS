@@ -64,6 +64,9 @@
       marks: Array.isArray(out.marks) ? out.marks : null,
       evals: Array.isArray(out.evals) ? out.evals : null,
       analyzed: !!out.analyzed,
+      // Workshop pieces must survive or the archived board cannot be rebuilt
+      customs: Array.isArray(out.customs) && out.customs.length ? out.customs : null,
+      roster: out.roster && typeof out.roster === "object" ? out.roster : null,
     };
   }
 

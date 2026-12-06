@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chess — Army Draft</title>
+  <link rel="stylesheet" href="assets/style.css" />
+  <link rel="stylesheet" href="assets/construction.css" />
+  <link rel="stylesheet" href="assets/draft.css" />
+</head>
+<body class="draft-page">
+
+  <header class="lobby-top">
+    <a class="logo lobby-logo" href="index.html">
+      <i data-lucide="crown"></i><span>Chess</span>
+    </a>
+    <nav class="lobby-nav" aria-label="Sections">
+      <button class="lnav" data-go="index.html">Play</button>
+      <button class="lnav" data-go="index.html#puzzles">Puzzles</button>
+      <button class="lnav" data-go="index.html#learn">Learn</button>
+      <button class="lnav on" aria-current="page">Draft</button>
+    </nav>
+    <div class="topbar-spacer"></div>
+    <a class="btn ghost" href="construction.html"><i data-lucide="hammer"></i>Workshop</a>
+    <a class="btn ghost" href="index.html"><i data-lucide="arrow-left"></i>Lobby</a>
+  </header>
+
+  <!-- ============================================= budget meter ========= -->
+  <section class="budget-bar">
+    <div class="budget-side" data-side="w">
+      <span class="bs-name"><i data-lucide="circle"></i>White</span>
+      <div class="meter"><div class="meter-fill" id="meter-w"></div></div>
+      <span class="bs-num" id="budget-w">39 / 39 Pts</span>
+    </div>
+
+    <div class="budget-center">
+      <span class="bc-cap">Army budget</span>
+      <span class="bc-limit">39 points per side</span>
+    </div>
+
+    <div class="budget-side right" data-side="b">
+      <span class="bs-num" id="budget-b">39 / 39 Pts</span>
+      <div class="meter"><div class="meter-fill" id="meter-b"></div></div>
+      <span class="bs-name">Black<i data-lucide="circle"></i></span>
+    </div>
+  </section>
+
+  <p class="budget-warn" id="budget-warn" hidden></p>
+
+  <!-- ==================================================== draft ======== -->
+  <main class="draft-grid">
+
+    <!-- standard reserve + swap targets -->
+    <section class="army-col" data-side="w">
+      <h2><i data-lucide="circle"></i>White army</h2>
+      <ul class="army-list" id="army-w"></ul>
+    </section>
+
+    <!-- custom pool -->
+    <section class="pool-col">
+      <h2><i data-lucide="package"></i>Draft pool</h2>
+      <p class="hint">Drag a custom piece onto a piece type to swap <b>every</b>
+        instance of that type on that side.</p>
+      <div class="pool" id="pool"></div>
+      <p class="hint" id="pool-empty" hidden>
+        No custom pieces yet — build some in the
+        <a href="construction.html">Piece Workshop</a> first.
+      </p>
+      <div class="pool-actions">
+        <button class="btn ghost" id="btn-reset"><i data-lucide="rotate-ccw"></i>Reset armies</button>
+      </div>
+    </section>
+
+    <section class="army-col" data-side="b">
+      <h2>Black army<i data-lucide="circle"></i></h2>
+      <ul class="army-list" id="army-b"></ul>
+    </section>
+  </main>
+
+  <!-- ================================================== launch ========= -->
+  <footer class="draft-foot">
+    <div class="df-meta">
+      <label class="opt-label" for="draft-tc">Time control</label>
+      <select id="draft-tc" class="set-select">
+        <option value="1+0">1|0 Bullet</option>
+        <option value="3+2">3|2 Blitz</option>
+        <option value="5+0">5|0 Blitz</option>
+        <option value="10+0" selected>10|0 Rapid</option>
+        <option value="15+10">15|10 Rapid</option>
+        <option value="inf">Unlimited</option>
+      </select>
+      <label class="opt-label" for="draft-mode">Opponent</label>
+      <select id="draft-mode" class="set-select">
+        <option value="local" selected>Local (same device)</option>
+        <option value="online">Online (share invite link)</option>
+      </select>
+    </div>
+    <div class="df-go">
+      <span class="hint" id="df-hint">Both armies within budget.</span>
+      <button class="btn primary big" id="btn-ready" disabled>
+        <i data-lucide="swords"></i>Start match
+      </button>
+    </div>
+  </footer>
+
+  <div id="toast" hidden></div>
+
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  <script src="assets/themes.js"></script>
+  <script src="assets/pieces.js"></script>
+  <script src="assets/draft.js"></script>
+</body>
+</html>

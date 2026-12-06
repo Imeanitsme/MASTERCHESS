@@ -260,6 +260,22 @@
     </div>
   </div>
 
+  <!-- ==================================== custom bundle (spec §6) ======= -->
+  <div class="modal-overlay" id="modal-bundle" hidden>
+    <div class="modal small">
+      <h2 id="bundle-title">Opponent custom piece bundle received</h2>
+      <p class="hint" id="bundle-sub">Bundle name</p>
+      <ul class="bundle-list" id="bundle-list"></ul>
+      <p class="hint" id="bundle-status">Validating…</p>
+      <div class="btn-row" id="bundle-actions" hidden>
+        <button class="btn" id="btn-bundle-decline">Decline</button>
+        <button class="btn primary" id="btn-bundle-accept">
+          <i data-lucide="download"></i>Accept &amp; Download
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- ====================================================== room ========= -->
   <div class="modal-overlay" id="modal-room" hidden>
     <div class="modal small">
@@ -286,10 +302,12 @@
 
   <!-- ==================================================== scripts ======== -->
   <script src="assets/chess.js"></script>
+  <script src="assets/pieces.js"></script>
   <script src="assets/themes.js"></script>
   <script src="assets/sound.js"></script>
   <script src="assets/ai.js"></script>
   <script src="assets/analyze.js"></script>
+  <script src="assets/bundle.js"></script>
   <script src="assets/archive.js"></script>
   <script src="assets/profile.js"></script>
   <script src="assets/net.js"></script>
