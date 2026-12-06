@@ -391,6 +391,13 @@ body.lobby-page {
   grid-template-rows: repeat(8, var(--sq));
   border-radius: 8px;
   overflow: hidden;
+  /* fallback checkerboard until the board asset paints through */
+  background-color: #ebecd0;
+  background-image:
+    linear-gradient(45deg, #779556 25%, transparent 25%, transparent 75%, #779556 75%),
+    linear-gradient(45deg, #779556 25%, transparent 25%, transparent 75%, #779556 75%);
+  background-size: 64px 64px;
+  background-position: 0 0, 32px 32px;
   box-shadow: 0 22px 60px rgba(0, 0, 0, 0.45);
   flex-shrink: 0;
   transform: rotate(-1.4deg);
@@ -400,25 +407,25 @@ body.lobby-page {
 .stage:hover .stage-board { transform: rotate(0deg) scale(1.015); }
 
 .stage-board i { display: block; position: relative; }
-.stage-board i.l { background: #ebecd0; }
-.stage-board i.d { background: #779556; }
+/* squares stay transparent so the chosen board asset paints through;
+   the gradient on .stage-board is only a fallback before it loads */
+.stage-board i.l,
+.stage-board i.d { background: transparent; }
 .stage-board i.l.hi,
 .stage-board i.d.hi { box-shadow: inset 0 0 0 3px rgba(255, 214, 51, 0.85); }
 
-.stage-board i.pc::after {
-  content: attr(data-p);
+.stage-board i.pc img {
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: calc(var(--sq) * 0.78);
-  line-height: 1;
-  font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", serif;
+  left: 3%;
+  top: 3%;
+  width: 94%;
+  height: 94%;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+  pointer-events: none;
+  user-select: none;
 }
-
-.stage-board i.pc.w::after { color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75); }
-.stage-board i.pc.b::after { color: #17181a; text-shadow: 0 1px 2px rgba(255, 255, 255, 0.35); }
 
 .stage-copy { min-width: 0; }
 
@@ -796,14 +803,19 @@ body.lobby-page {
 
   .rail-btn { padding: 11px 14px; font-size: 13.5px; }
 
-  /* keep stage content clear of the floating stack */
+  /* keep stage content clear of the floating stack, and let it scroll
+     rather than clip when the window is short */
   .stage {
-    padding: 26px 16px 64px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 24px 16px 40px;
     padding-left: clamp(16px, 30vw, 300px);
   }
-  .stage-inner { flex-direction: column; text-align: center; }
+  .stage-inner { flex-direction: column; text-align: center; gap: 26px; }
   .stage-actions { justify-content: center; }
-  .stage-board { transform: none; }
+  .stage-board { --sq: clamp(26px, 3.6vw, 48px); transform: none; }
+  .stage-title { font-size: clamp(24px, 3.6vw, 40px); }
+  .stage-dots { display: none; }
 
   /* dock moves to the lower-right so it never covers the nav stack */
   .friends-dock {

@@ -167,15 +167,19 @@
 
   /* ================================================== preview board ===== */
 
-  var GLYPH = {
-    k: "\u265A", q: "\u265B", r: "\u265C",
-    b: "\u265D", n: "\u265E", p: "\u265F",
-  };
   var FILES = "abcdefgh";
+
+  /** Paint the preview with the player's chosen board asset. */
+  function paintStageBoard(board) {
+    board.style.backgroundImage = "url('" + Themes.boardUrl(settings.board) + "')";
+    board.style.backgroundSize = "100% 100%";
+    board.style.backgroundPosition = "center";
+  }
 
   function renderStageBoard(stage) {
     var board = $("stage-board");
     board.innerHTML = "";
+    paintStageBoard(board);
     var fen = (stage.fen || "").split(" ")[0];
     var rows = fen.split("/");
     var hi = {};
@@ -205,7 +209,15 @@
     if (ch) {
       var isWhite = ch === ch.toUpperCase();
       el.classList.add("pc", isWhite ? "w" : "b");
-      el.setAttribute("data-p", GLYPH[ch.toLowerCase()]);
+      // real piece sprites instead of font glyphs
+      var img = document.createElement("img");
+      img.src = Themes.pieceUrl(
+        settings.pieces || Themes.DEFAULT_PIECES,
+        (isWhite ? "w" : "b") + ch.toLowerCase()
+      );
+      img.alt = "";
+      img.draggable = false;
+      el.appendChild(img);
     }
     return el;
   }
@@ -514,6 +526,7 @@
       b.style.backgroundImage = "url('" + Themes.boardUrl(id) + "')";
       b.onclick = function () {
         settings.board = id; saveSettings(); buildThemeGrids();
+        renderStageBoard(STAGES[currentStage] || STAGES.live);
       };
       bg.appendChild(b);
     });
@@ -532,6 +545,7 @@
       });
       b.onclick = function () {
         settings.pieces = id; saveSettings(); buildThemeGrids();
+        renderStageBoard(STAGES[currentStage] || STAGES.live);
       };
       pg.appendChild(b);
     });

@@ -707,6 +707,10 @@
     renderClocks();
     renderActions();
     renderHands();
+    // keep the floating rewind/step controls and the analysis badge in step
+    // with the new ply (they only refresh on marks otherwise)
+    updateReplayBar();
+    updatePieceBadge();
 
     if (st.check && !st.over) Sound.check();
 
@@ -774,8 +778,16 @@
       mate = lastEval.mate != null ? lastEval.mate : null;
     }
 
-    bar.classList.toggle("pending", cp == null);
-    if (cp == null) return;
+    if (cp == null) {
+      // no engine score for this ply yet — dim the bar and blank the label
+      // so a previous position's number is never shown
+      bar.classList.add("pending");
+      $("eval-fill").style.height = "50%";
+      $("eval-text").textContent = "\u2013";
+      $("eval-text").style.color = "#f2f2f2";
+      return;
+    }
+    bar.classList.remove("pending");
 
     var pct = 100 / (1 + Math.exp(-cp / 400));
     if (pct < 0) pct = 0;
@@ -1980,6 +1992,8 @@
     refreshHighlights();
     updateReplayBar();
     updatePieceBadge();
+    // the eval bar must follow the inspected ply, not stay on the live one
+    updateEvalBar();
   }
 
   /** Floating rewind / step controls over the board. */
@@ -2026,9 +2040,14 @@
     el.className = "piece-badge mi mi-" + cls;
     el.textContent = MI_GLYPH[cls];
     el.title = MI_TITLE[cls] || cls;
-    // pin to the top-right corner of the destination square
-    el.style.left = ((sq & 7) + 1) * 12.5 + "%";
-    el.style.top = Math.floor(sq / 8) * 12.5 + "%";
+    // anchor on the grid intersection at the top-right of the destination
+    // square; relax the centring on edge squares so it never spills out
+    var file = sq & 7;
+    var row = Math.floor(sq / 8);
+    el.style.left = (file + 1) * 12.5 + "%";
+    el.style.top = row * 12.5 + "%";
+    el.style.setProperty("--tx", file >= 7 ? "-100%" : "-50%");
+    el.style.setProperty("--ty", row <= 0 ? "0%" : "-50%");
     layer.appendChild(el);
   }
 
