@@ -741,13 +741,20 @@
   var lastEval = null;
 
   function onAnalyzerEval(ev) {
-    lastEval = ev;
-    // archive the eval for the position currently at the end of the line
-    if (S.analyze && ev && ev.cp != null) {
-      var ply = game.ply();
-      if (S.evals.length < ply + 1) S.evals.length = ply + 1;
-      S.evals[ply] = ev.cp;
+    if (!ev) {
+      // head position has no score yet — bar goes pending
+      lastEval = null;
+      updateEvalBar();
+      return;
     }
+    var total = game.history().length;
+    var isHead = ev.ply == null || ev.ply === total;
+    if (S.analyze && ev.cp != null && ev.ply != null) {
+      if (S.evals.length < ev.ply + 1) S.evals.length = ev.ply + 1;
+      S.evals[ev.ply] = ev.cp;
+    }
+    // only the head's score is "live"; the rest come from S.evals
+    if (isHead) lastEval = ev;
     updateEvalBar();
   }
 
@@ -1015,7 +1022,9 @@
     S.tc = cfg.tc;
     S.inc = tc.inc;
     S.clocks = { w: tc.base, b: tc.base };
-    S.variant = cfg.variant || S.variant || settings.variant || "standard";
+    // settings must win over S.variant: DEFAULTS seeds S.variant with
+    // "standard", which is truthy and would otherwise shadow the saved pick
+    S.variant = cfg.variant || settings.variant || S.variant || "standard";
     S.analyze = cfg.analyze != null ? !!cfg.analyze : !!settings.analyze;
     S.startFen = cfg.startFen || E.startFen(S.variant);
     S.marks = [];
@@ -1846,6 +1855,8 @@
       UI.flip();
       S.orientation = UI.orientation();
       renderPlayers();
+      // the badge is anchored to a board cell, so it must be re-anchored
+      updatePieceBadge();
     });
 
     // --- tabs / chat ---
@@ -1976,6 +1987,9 @@
     var max = game.history().length;
     if (ply != null && (ply < 0 || ply > max)) return;
     S.viewPly = ply;
+    // ask the analyzer to score this ply next, so stepping never lands on a
+    // position that is still waiting for the engine
+    if (S.analyze && Analyzer && Analyzer.focus) Analyzer.focus(ply);
     if (ply == null) {
       S.viewGame = null;
       UI.setBoard(game.board);
@@ -1996,14 +2010,17 @@
     updateEvalBar();
   }
 
-  /** Floating rewind / step controls over the board. */
+  /** Vertical rewind / step strip to the right of the board — analysis only. */
   function updateReplayBar() {
     var bar = $("replay-bar");
-    var max = S.started ? game.history().length : 0;
-    var show = S.started && (S.reviewMode || S.viewPly != null || max > 0);
+    var col = qs(".board-col");
+    // shown for the whole analysis session so the board never resizes mid-game
+    var show = S.analyze && S.started;
     bar.hidden = !show;
+    if (col) col.classList.toggle("with-replay", show);
     if (!show) return;
 
+    var max = S.started ? game.history().length : 0;
     var cur = S.viewPly == null ? max : S.viewPly;
     $("rb-label").textContent = cur === 0 ? "Start" : Math.ceil(cur / 2) + (cur % 2 ? "." : "\u2026") + " " + moveName(cur);
     $("rb-start").disabled = cur === 0;
@@ -2041,9 +2058,11 @@
     el.textContent = MI_GLYPH[cls];
     el.title = MI_TITLE[cls] || cls;
     // anchor on the grid intersection at the top-right of the destination
-    // square; relax the centring on edge squares so it never spills out
-    var file = sq & 7;
-    var row = Math.floor(sq / 8);
+    // cell — use the *displayed* cell so the badge follows a board flip;
+    // relax the centring on edge cells so it never spills out
+    var d = UI.disp(sq);
+    var file = d & 7;
+    var row = d >> 3;
     el.style.left = (file + 1) * 12.5 + "%";
     el.style.top = row * 12.5 + "%";
     el.style.setProperty("--tx", file >= 7 ? "-100%" : "-50%");

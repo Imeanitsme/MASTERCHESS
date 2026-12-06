@@ -790,6 +790,26 @@ html[data-theme="light"] .clock.active.low {
   margin: 18px 0 8px;
 }
 
+/* dropdown used by the settings sheets (variant, time control…) */
+.set-select {
+  width: 100%;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  padding: 10px 12px;
+  cursor: pointer;
+  appearance: auto;
+}
+
+.set-select:focus {
+  outline: none;
+  border-color: var(--green);
+}
+
 .hint {
   font-size: 13px;
   color: var(--muted);
@@ -1145,6 +1165,20 @@ html[data-theme="light"] .clock.active.low {
   margin-left: 30px;
 }
 
+/* same treatment for the vertical rewind strip: 42px bar + 8px gap */
+.board-col.with-replay .board-frame {
+  width: min(72vh, calc(100vw - 530px), 640px);
+}
+
+.board-col.with-replay .player-card,
+.board-col.with-replay .hand-strip {
+  margin-right: 50px;
+}
+
+.board-col.with-bar.with-replay .board-frame {
+  width: min(72vh, calc(100vw - 560px), 640px);
+}
+
 /* crazyhouse pockets */
 
 .hand-strip {
@@ -1224,16 +1258,18 @@ html[data-theme="light"] .clock.active.low {
 a.logo { text-decoration: none; }
 
 /* floating rewind / step controls over the board */
+/* rewind / step controls — vertical strip floating to the right of the board */
 #replay-bar {
-  position: absolute;
-  left: 50%;
-  bottom: 10px;
-  transform: translateX(-50%);
+  position: relative;
+  flex: none;
+  align-self: center;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 11px;
+  gap: 3px;
+  width: 42px;
+  padding: 7px 5px;
+  border-radius: 12px;
   background: rgba(20, 19, 18, 0.86);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
@@ -1243,16 +1279,16 @@ a.logo { text-decoration: none; }
 }
 
 @keyframes replayIn {
-  from { opacity: 0; transform: translate(-50%, 8px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
+  from { opacity: 0; transform: translateX(8px); }
+  to { opacity: 1; transform: none; }
 }
 
 #replay-bar button {
   border: none;
   background: transparent;
   color: #f2f2f2;
-  width: 32px;
-  height: 30px;
+  width: 30px;
+  height: 28px;
   border-radius: 8px;
   display: inline-flex;
   align-items: center;
@@ -1267,7 +1303,22 @@ a.logo { text-decoration: none; }
 }
 
 #replay-bar button:disabled { opacity: 0.32; cursor: default; }
-#replay-bar button svg { width: 17px; height: 17px; }
+#replay-bar button svg { width: 16px; height: 16px; }
+
+/* ply label runs down the strip so the SAN never overflows the 42px width */
+#rb-label {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: #e9e7e4;
+  padding: 5px 0;
+  max-height: 190px;
+  overflow: hidden;
+  white-space: nowrap;
+  user-select: none;
+}
 
 #rb-label {
   min-width: 74px;
@@ -1380,6 +1431,14 @@ a.logo { text-decoration: none; }
 
   .board-col.with-bar .board-frame {
     width: min(calc(94vw - 34px), 66vh, 640px);
+  }
+
+  .board-col.with-replay .board-frame {
+    width: min(calc(94vw - 50px), 66vh, 640px);
+  }
+
+  .board-col.with-bar.with-replay .board-frame {
+    width: min(calc(94vw - 84px), 66vh, 640px);
   }
 
   .sidebar {

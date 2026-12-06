@@ -3,41 +3,133 @@
 A 2D chess game with a Chess.com-style interface and FIDE-accurate rules.
 Plain HTML/CSS/JS — no build step, no framework.
 
+Open the **lobby** (`index.html`), pick a mode, and the game opens in
+`game.html`.
+
 ## Features
 
-- **Accurate rules engine** — full legal move generation (pins, checks, en
-  passant, castling, promotion), SAN generation/parsing, FEN, checkmate,
-  stalemate, insufficient material, threefold repetition and the 50-move rule.
-  Verified against published perft counts (Kiwipete, CPW/TalkChess positions)
-  with `tests/rules.test.mjs` — **331 checks, all passing**.
-- **Three game modes**
-  - **Computer** — Stockfish 19 Lite (single-threaded WASM) running in a Web
-    Worker, with 8 difficulty levels. A small built-in alpha-beta search is
-    used as a fallback if the worker cannot start.
-  - **Two Players** — local hot-seat play on one device.
-  - **Online** — PeerJS rooms. The host is authoritative: it validates moves
-    and broadcasts the full game state to every connection, so extra visitors
-    can watch. Share the invite link (`?join=CODE`) or the room code.
-- **Chess.com-style interface** — player cards with clocks and captured
-  material, move list with click-to-review history, last-move/check
-  highlights, legal-move dots, drag & drop *and* click-to-move, promotion
-  chooser, board flip, draw/takeback/resign, chat, game-over dialog with
-  rematch (colours swap).
-- **Clocks** —1|0, 3|2, 5|0, 10|0, 15|10, 30|0 and unlimited, with increment,
-  low-time warning and flag fall. In online play only the host runs the
-  clock and guests display what it broadcasts.
-- **Themes** —37 boards and40 piece sets taken from
+### Lobby
+
+The landing page is a Chess.com-style lobby:
+
+- **Reverse-tilted control rail** with a chessboard-grid watermark and a green
+  seam, plus a **floating nav stack anchored to the lower-left edge** of the
+  window — Play Online, Play Computer, Puzzles, Tournaments, Lessons, Analyze
+  Board, Settings. Buttons slide out from behind the divider on load and float
+  on hover. Puzzles / Tournaments / Lessons are styled but marked *Coming soon*.
+- **Top bar** — brand logo, section tabs (Play, Puzzles, Learn, Watch), and a
+  HUD with the player card, Blitz/Rapid rating chips, membership crown and a
+  live online-friends counter.
+- **Dynamic preview stage** — a featured live match or Puzzle of the Day that
+  swaps to game-mode previews, painted with the player's chosen board asset and
+  **real piece sprites** (not font glyphs).
+- **Friends dock** — bottom-right widget with online status and challenge
+  requests.
+- **Profile sheet** — username, ratings, VIP badge and the **match history
+  archive**: every game is saved with its moves, classifications and evals, and
+  can be re-opened for analysis or deleted to free space.
+- **Settings sheet** — board/piece grids plus all switches (theme, sound,
+  animation, coordinates, hints, real-time analysis).
+
+### Rules engine
+
+- **Accurate rules** — full legal move generation (pins, checks, en passant,
+  castling, promotion), SAN generation/parsing, FEN, checkmate, stalemate,
+  insufficient material, threefold repetition and the 50-move rule. Verified
+  against published perft counts (Kiwipete, CPW/TalkChess positions) with
+  `tests/rules.test.mjs` — **331 checks, all passing**.
+- **8 variants** (`assets/chess.js`), covered by `tests/variants.test.mjs` —
+  **181 checks, all passing**:
+
+  | Variant | Twist |
+  | --- | --- |
+  | Standard | FIDE rules |
+  | Chess960 | random back ranks, castling king→g1/c1, rook→f1/d1 |
+  | Atomic | captures explode the capturer and all surrounding non-pawns |
+  | King of the Hill | king reaching d4/e4/d5/e5 wins immediately |
+  | Three-Check | give three checks to win; counters shown in the status |
+  | Crazyhouse | captured pieces go to your hand and can be dropped back |
+  | Horde | white's 36-pawn army vs. black's full army |
+  | Racing Kings | race to the first rank; no checks given or received |
+
+  Variant and analysis options are set in **both** the New Game modal and the
+  online room-creation dialog.
+
+- **Piece Workshop** — a Construction Lobby for custom pieces: a top registry
+  bar of saved pieces (icon, name, auto-calculated point value), a central
+  inspection viewport with pointer-tracking 3D tilt, an info card with the full
+  valuation breakdown, and a bottom-right **+ NEW PIECE** anchor. Creation is
+  two-stage: **Stage 1** uploads a transparent PNG/SVG sprite, sets the name
+  and royalty flag (point value stays locked to *Auto-Calculated*); **Stage 2**
+  is a board workspace with a palette of movement/special/condition blocks that
+  you drop into a sequential timeline track, with live overlays (blue
+  destinations, red captures, yellow jump arcs, purple AOE zones).
+  - **Valuation engine** (`assets/pieces.js`) computes the point value from
+    timeline complexity exactly per spec §4 — `Base (1) + Mobility + Actions −
+    Conditions`. Manual point input is not possible.
+  - **3-pass security check** for received pieces: vector bounds (±7), point
+    recalculation (rejects tampering), and icon sanitisation.
+  - Pieces persist in `localStorage` with quota-safe pruning; imported bundles
+    carry an **[Imported]** tag.
+
+### Game modes
+
+- **Computer** — Stockfish 19 Lite (single-threaded WASM) in a Web Worker,
+  8 difficulty levels (skill level + think time). A built-in alpha-beta search
+  with variant-aware evaluation is the fallback if the worker cannot start.
+  Non-Stockfish variants (Atomic, KOTH, Three-Check, Crazyhouse, Horde, Racing
+  Kings) are routed to that fallback so their rules are never mis-evaluated.
+- **Two Players** — local hot-seat on one device.
+- **Online** — PeerJS rooms. The host is authoritative: it validates moves and
+  broadcasts full game state, so extra connections can watch as spectators.
+  Share the invite link (`?join=CODE`) or the room code. Chat, draw offers,
+  resign, takeback, rematch (colours swap) and variant sync are supported.
+
+### Interface
+
+- Player cards with clocks and captured material, move list with
+  click-to-review, last-move/check highlights, legal-move dots, drag & drop
+  *and* click-to-move, promotion chooser, board flip, draw/takeback/resign,
+  chat, game-over dialog with rematch.
+- **Clocks** — 1|0, 3|2, 5|0, 10|0, 15|10, 30|0 and unlimited, with increment,
+  low-time warning and flag fall. Online: only the host runs the clock and
+  guests display what it broadcasts.
+- **Move animation** — pieces glide along the `left`/`top` transition curve
+  (`board-anim`); disable via the animation switch for instant moves.
+- **Themes** — 37 boards and 40 piece sets from
   [chess.com-boards-and-pieces](https://github.com/GiorgioMegrelli/chess.com-boards-and-pieces),
-  plus light/dark UI, move animation, coordinates and legal-move hints, all
-  persisted in `localStorage`.
+  plus light/dark UI, coordinates and legal-move hints, all persisted in
+  `localStorage`.
 - **Sound** — synthesized with the Web Audio API (move, capture, check,
   castle, promotion, flag, win/lose), no audio files.
+
+### Analysis
+
+- **Post-match analysis is the default flow.** Real-time analysis exists as an
+  option but ships **off** (`analyze: false`); when it is off, takeback and
+  undo stay available.
+- After the game, **Analyze game** runs the engine over every position and
+  classifies each move — book, brilliant, great, best, excellent, good,
+  inaccuracy, mistake, blunder — and the result is saved with the match.
+- **Eval bar** — follows the position being inspected; per-ply scores are
+  stored so a finished game replays its own bar without re-running the engine.
+  Positions not yet analysed show a dimmed *pending* state rather than a stale
+  number.
+- **Floating move navigation** — a rewind/step pill over the board
+  (`« ‹ ply › »`, plus keyboard arrows) so reviewing never requires scrolling
+  the move list.
+- **Per-piece badge** — the classification for the displayed move appears as a
+  round chip centred on the grid intersection at the top-right of the
+  destination square (clamped on edge squares so it never leaves the board).
+- The analyzer runs on its **own** Stockfish worker (MultiPV 2, skill 20) so it
+  never competes with the playing engine; `createAnalyzer()` falls back to a
+  full root-move search for non-Stockfish variants.
 
 ## Running
 
 The Stockfish engine is WebAssembly, so the game must be served over HTTP
-(opening `index.html` via `file://` blocks Web Workers — the built-in
-fallback engine kicks in there instead):
+(opening the HTML via `file://` blocks Web Workers — the built-in fallback
+engine kicks in there instead):
 
 ```bash
 node tools/serve.mjs          # http://localhost:8080
@@ -49,42 +141,63 @@ which Chrome refuses to compile the module.
 
 > `python`/`git` are not required — only Node (any recent version).
 
+Deep links: `game.html?mode=ai|local|online`, `?tc=3+2`, `?join=CODE`,
+`?review=<id>|last`.
+
 ## Tests
 
 ```bash
-node tests/rules.test.mjs
+node tests/rules.test.mjs     # 331 checks — FIDE rules, perft, SAN/FEN
+node tests/variants.test.mjs  # 181 checks — the 7 non-standard variants
+node tests/pieces.test.mjs    #  74 checks — custom piece valuation + security
 ```
 
-Runs perft against published node counts, SAN generation/parsing, FEN
-round-trips, castling/en-passant/promotion edge cases, draw detection, undo
-consistency and PGN replay.
+`rules.test.mjs` runs perft against published node counts, SAN
+generation/parsing, FEN round-trips, castling/en-passant/promotion edge cases,
+draw detection, undo consistency and PGN replay. Standard-chess FEN output is
+byte-identical to plain FEN (the extra variant fields only appear for variant
+states).
 
 ## Project layout
 
 ```
-index.html            page structure (board, sidebar, modals)
+index.html            lobby (landing page: rail, stage, HUD, profile, settings)
+game.html             the game (board, sidebar, modals, replay bar, badge layer)
+construction.html     Piece Workshop (construction lobby + two-stage editor)
 assets/
-  chess.js            rules engine (browser global + CommonJS)
+  chess.js            rules engine + 8 variants (browser global + CommonJS)
+  pieces.js           custom piece model, valuation engine, security checks
+  construction.js     workshop controller (registry, inspection, editor)
+  construction.css    workshop + editor layout
   style.css           Chess.com-inspired layout, dark/light themes
+  lobby.css           lobby layout (rail, stage, HUD, sheets, dock)
   themes.js           board & piece-set catalog
   sound.js            WebAudio sound effects
-  ai.js               Stockfish worker + alpha-beta fallback
+  ai.js               Stockfish worker + fallback + createAnalyzer()
+  analyze.js          move classification, book, eval/orchestration
   net.js              PeerJS rooms (host-authoritative broadcast)
-  ui.js               board rendering, input, highlights, promotion
-  app.js              game controller (modes, clocks, move list, chat…)
+  ui.js               board rendering, input, highlights, promotion, drops
+  app.js              game controller (modes, clocks, analysis, archive…)
+  lobby.js            lobby controller (menus, stage previews, sheets)
+  archive.js          match history store (localStorage, quota-safe)
+  profile.js          player profile: ratings, record, friends
 boards/               37 board images (1600×1600 PNG)
 pieces/               40 piece sets × 12 pieces
-vendor/stockfish/     Stockfish19 Lite (WASM) + license
+vendor/stockfish/     Stockfish 19 Lite (WASM) + license
+docs/                 design notes (custom pieces spec)
 tools/
   serve.mjs           static server
   fetch-assets.mjs    one-off downloader for boards/pieces
   default-config.json readable names for the theme catalog
-tests/rules.test.mjs  engine test suite
+tests/
+  rules.test.mjs      FIDE rules suite (331 checks)
+  variants.test.mjs   variant suite (181 checks)
+  pieces.test.mjs     custom piece suite (74 checks)
 ```
 
 ## Credits
 
 - Boards & pieces: [GiorgioMegrelli/chess.com-boards-and-pieces](https://github.com/GiorgioMegrelli/chess.com-boards-and-pieces)
-- Engine: [Stockfish19 Lite](https://stockfishchess.org/) — GPLv3 (see
+- Engine: [Stockfish 19 Lite](https://stockfishchess.org/) — GPLv3 (see
   `vendor/stockfish/LICENSE.txt`)
 - Networking: [PeerJS](https://peerjs.com/) · icons: [Lucide](https://lucide.dev)

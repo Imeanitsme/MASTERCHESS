@@ -62,13 +62,6 @@
               <div id="sq-layer"></div>
               <div id="piece-layer"></div>
               <div id="badge-layer" aria-hidden="true"></div>
-              <div id="replay-bar" hidden>
-                <button id="rb-start" title="Rewind to start"><i data-lucide="chevrons-left"></i></button>
-                <button id="rb-prev" title="Previous move"><i data-lucide="chevron-left"></i></button>
-                <span id="rb-label">–</span>
-                <button id="rb-next" title="Next move"><i data-lucide="chevron-right"></i></button>
-                <button id="rb-end" title="Go to live position"><i data-lucide="chevrons-right"></i></button>
-              </div>
               <div id="promo" class="promo-overlay" hidden>
                 <div class="promo-panel">
                   <button data-p="q"><img alt="Queen" /></button>
@@ -79,6 +72,14 @@
                 </div>
               </div>
             </div>
+          </div>
+          <!-- rewind / step controls — vertical strip to the right of the board -->
+          <div id="replay-bar" hidden>
+            <button id="rb-start" title="Rewind to start"><i data-lucide="chevrons-left"></i></button>
+            <button id="rb-prev" title="Previous move"><i data-lucide="chevron-left"></i></button>
+            <span id="rb-label">–</span>
+            <button id="rb-next" title="Next move"><i data-lucide="chevron-right"></i></button>
+            <button id="rb-end" title="Go to live position"><i data-lucide="chevrons-right"></i></button>
           </div>
         </div>
         <div id="hand-bottom" class="hand-strip" hidden></div>

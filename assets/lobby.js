@@ -51,7 +51,7 @@
       { id: "online", label: "Play Online", icon: "globe", href: "game.html?mode=online" },
       { id: "computer", label: "Play Computer", icon: "cpu", href: "game.html?mode=ai" },
       { id: "analyze", label: "Analyze Board", icon: "bar-chart-3", href: "game.html?review=last" },
-      { id: "custom", label: "Piece Workshop", icon: "hammer", soon: true },
+      { id: "custom", label: "Piece Workshop", icon: "hammer", href: "construction.html" },
       { id: "settings", label: "Settings", icon: "settings", action: "settings" },
     ],
     puzzles: [
@@ -138,10 +138,10 @@
       hi: ["b3", "d5"],
     },
     custom: {
-      kicker: "COMING SOON",
+      kicker: "PIECE WORKSHOP",
       title: "Piece Workshop",
-      sub: "Design custom pieces on a timeline editor, set them by algorithm, then draft an army.",
-      cta: "Notify me", cta2: "Read the spec",
+      sub: "Design custom pieces on a timeline editor, price them by algorithm, then draft an army.",
+      cta: "Open workshop", cta2: "Read the spec",
       fen: "8/8/8/3P4/4P3/8/8/8 w - - 0 1",
       hi: ["d5", "e4"],
     },
@@ -382,6 +382,11 @@
 
   function closeProfile() { $("profile-overlay").hidden = true; }
 
+  /** "Read the spec" CTA on the Piece Workshop preview. */
+  function openSpec() {
+    global.open("docs/custom-pieces-spec.md", "_blank");
+  }
+
   function variantLabel(v) {
     var map = {
       standard: "Standard", chess960: "Chess960", atomic: "Atomic",
@@ -507,6 +512,32 @@
     $("set-coords").checked = !!settings.coords;
     $("set-anim").checked = !!settings.anim;
     $("set-analyze").checked = !!settings.analyze;
+    syncVariantSelect();
+  }
+
+  /** Fill + sync the variant dropdown (quick-play buttons read settings.variant). */
+  function syncVariantSelect() {
+    var sel = $("set-variant");
+    if (!sel) return;
+    var variants = (global.ChessEngine && global.ChessEngine.VARIANTS) || null;
+    if (!variants) return;
+    if (!sel.options.length) {
+      Object.keys(variants).forEach(function (key) {
+        var o = document.createElement("option");
+        o.value = key;
+        o.textContent = variants[key].name;
+        sel.appendChild(o);
+      });
+      sel.onchange = function () {
+        settings.variant = sel.value;
+        saveSettings();
+        syncVariantSelect();
+      };
+    }
+    if (!variants[settings.variant]) settings.variant = "standard";
+    sel.value = settings.variant;
+    var hint = $("set-variant-hint");
+    if (hint) hint.textContent = variants[settings.variant].desc || "";
   }
 
   function applyTheme() {
@@ -653,12 +684,14 @@
         online: "game.html?mode=online",
         computer: "game.html?mode=ai",
         analyze: "game.html?review=last",
+        custom: "construction.html",
       };
       if (!map[currentStage]) { toast("Coming soon"); return; }
       global.location.href = map[currentStage];
     });
     $("stage-cta2").addEventListener("click", function () {
       if (currentStage === "analyze") { openProfile(); return; }
+      if (currentStage === "custom") { openSpec(); return; }
       toast("Coming soon");
     });
 

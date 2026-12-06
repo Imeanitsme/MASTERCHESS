@@ -476,6 +476,8 @@
     askPromotion: askPromotion,
 
     orientation: function () { return orientation; },
+    /** Map a square index to its displayed cell (0=a8 … 63=h1 when white). */
+    disp: function (sq) { return disp(sq); },
     setOrientation: function (o) {
       if (o === orientation) return;
       orientation = o;

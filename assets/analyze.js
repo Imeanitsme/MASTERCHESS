@@ -107,6 +107,7 @@
       marks: [],      // marks[i] = classification | undefined
       inBook: true,
       pumping: false,
+      focus: null,    // ply the player is inspecting — analysed first
     };
   }
 
@@ -257,27 +258,33 @@
 
   // ------------------------------------------------------------ eval ----
 
-  function emitEval() {
+  /**
+   * Report the eval of one analysed position (white POV).
+   * @param {number} [ply] position index; defaults to the head of the line.
+   *   A `null` payload is only ever sent for the head (bar goes pending).
+   */
+  function emitEval(ply) {
     if (!onEval) return;
     var st = S;
     var cur = st.sans.length;
-    var a = st.analyses[cur];
+    var idx = ply == null ? cur : ply;
+    var a = st.analyses[idx];
     if (a === undefined) {
-      onEval(null); // pending — the bar dims until the analysis lands
+      if (idx === cur) onEval(null); // pending — the bar dims until it lands
       return;
     }
     if (!a.length) {
-      var g = new E.ChessGame(st.fens[cur], { variant: st.variant });
+      var g = new E.ChessGame(st.fens[idx], { variant: st.variant });
       var s = g.status();
       var cp =
         !s.over || s.result === "1/2-1/2" ? 0 : s.result === "1-0" ? MATE_CP : -MATE_CP;
-      onEval({ cp: cp, mate: null });
+      onEval({ cp: cp, mate: null, ply: idx });
       return;
     }
-    var turn = st.turns[cur];
+    var turn = st.turns[idx];
     var cp2 = turn === "w" ? a[0].cp : -a[0].cp;
     var mate = a[0].mate == null ? null : turn === "w" ? a[0].mate : -a[0].mate;
-    onEval({ cp: cp2, mate: mate });
+    onEval({ cp: cp2, mate: mate, ply: idx });
   }
 
   // ------------------------------------------------------------- pump ----
@@ -285,12 +292,20 @@
   function pump() {
     if (!enabled || !engine || !S || S.pumping) return;
     var st = S;
-    // newest position first (the bar), then back-fill for move marks
+    var n = st.sans.length;
+    // Priority order matters: the player steps *forward* from the start, so a
+    // newest-first back-fill leaves every ply they land on still pending.
+    //   1. the ply being inspected (instant feedback while stepping)
+    //   2. the live head (the eval bar during play)
+    //   3. ascending from the start (so stepping forward is already covered)
     var target = -1;
-    for (var j = st.sans.length; j >= 0; j--) {
-      if (st.analyses[j] === undefined) {
-        target = j;
-        break;
+    if (st.focus != null && st.focus <= n && st.analyses[st.focus] === undefined) {
+      target = st.focus;
+    } else if (st.analyses[n] === undefined) {
+      target = n;
+    } else {
+      for (var j = 0; j <= n; j++) {
+        if (st.analyses[j] === undefined) { target = j; break; }
       }
     }
     if (target < 0) {
@@ -306,7 +321,8 @@
         st.pumping = false;
         if (list === null) return; // cancelled — a later update retries
         st.analyses[target] = list;
-        if (target === st.sans.length) emitEval();
+        // report this position too — the bar can be inspecting any ply
+        emitEval(target);
         for (var i = 0; i < st.sans.length; i++) {
           if (st.marks[i] === undefined && st.analyses[i] && st.analyses[i + 1]) {
             classifyMove(i);
@@ -425,6 +441,17 @@
     setEnabled: setEnabled,
     reset: reset,
     update: update,
+    /**
+     * Tell the pump which ply the player is looking at, so it is analysed
+     * next instead of being left pending while they step through the game.
+     * @param {number|null} ply
+     */
+    focus: function (ply) {
+      if (!S) return;
+      var n = S.sans.length;
+      S.focus = ply == null || ply < 0 || ply > n ? null : ply;
+      pump();
+    },
     isEnabled: function () { return enabled; },
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
