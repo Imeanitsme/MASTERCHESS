@@ -770,6 +770,7 @@ body.lobby-page {
 
   .rail {
     width: 100%;
+    height: 12px; /* the rail is decorative now — just a seam under the header */
     clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3);
   }
@@ -785,32 +786,30 @@ body.lobby-page {
     background: linear-gradient(90deg, transparent, var(--green) 15%, var(--green) 85%, transparent);
   }
 
+  /* the nav stack stays pinned to the lower-left corner, just tighter */
   .rail-menu {
-    position: relative;
-    bottom: auto;
-    flex-direction: row;
-    flex-wrap: wrap;
-    padding: 18px 14px;
-    gap: 9px;
+    left: 10px;
+    bottom: 14px;
+    gap: 8px;
+    width: min(238px, calc(100vw - 20px));
   }
 
-  .rail-btn,
-  .rail:hover .rail-btn,
-  .rail:focus-within .rail-btn,
-  .rail.pinned .rail-btn,
-  .rail-btn:hover {
-    transform: none;
-    opacity: 1;
-  }
-
-  .rail-btn > * { transform: none; }
   .rail-btn { padding: 11px 14px; font-size: 13.5px; }
-  .rail-btn:nth-child(n) { transition-delay: 0s; }
 
-  .stage { padding: 26px 16px 60px; }
+  /* keep stage content clear of the floating stack */
+  .stage {
+    padding: 26px 16px 64px;
+    padding-left: clamp(16px, 30vw, 300px);
+  }
   .stage-inner { flex-direction: column; text-align: center; }
   .stage-actions { justify-content: center; }
   .stage-board { transform: none; }
 
-  .friends-dock { right: 10px; left: 10px; width: auto; }
+  /* dock moves to the lower-right so it never covers the nav stack */
+  .friends-dock {
+    right: 10px;
+    left: auto;
+    bottom: 14px;
+    width: min(300px, calc(100vw - 20px));
+  }
 }
