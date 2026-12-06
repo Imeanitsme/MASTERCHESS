@@ -21,6 +21,7 @@
   var cb = {};            // { canMove, onMove, onChange }
   var selected = null;
   var targets = [];       // [{ sq, capture }]
+  var dropType = null;    // crazyhouse: piece type currently selected for dropping
   var lastMove = null;    // [from, to]
   var checkSq = null;
   var drag = null;
@@ -148,6 +149,23 @@
    * swap the promoted piece when it lands.
    */
   function syncAnimated(move) {
+    // crazyhouse drop — the piece appears on the target square
+    if (move.drop != null) {
+      var dColor = move.color || "w";
+      var dPiece = dColor === "w" ? move.drop.toUpperCase() : move.drop;
+      var dEl = makePieceEl(dPiece, move.to);
+      dEl.style.opacity = "0";
+      dEl.style.transform = "scale(.5)";
+      requestAnimationFrame(function () {
+        dEl.style.transition = "opacity .15s ease, transform .15s ease";
+        dEl.style.opacity = "1";
+        dEl.style.transform = "scale(1)";
+      });
+      pieceEls[move.to] = dEl;
+      setTimeout(function () { hardVerify(); }, 220);
+      return;
+    }
+
     var fromEl = pieceEls[move.from];
     var toEl = pieceEls[move.to];
 
@@ -235,6 +253,7 @@
   function setHighlights(opts) {
     selected = opts && opts.selected != null ? opts.selected : null;
     targets = (opts && opts.targets) || [];
+    dropType = null;
     lastMove = (opts && opts.lastMove) || null;
     checkSq = opts && opts.check != null ? opts.check : null;
     applyHighlights();
@@ -262,13 +281,31 @@
     var t = cb.getTargets ? cb.getTargets(sq) : [];
     selected = sq;
     targets = t;
+    if (dropType != null) {
+      dropType = null;
+      if (cb.onDeselect) cb.onDeselect();
+    }
     applyHighlights();
   }
 
   function deselect() {
-    if (selected == null && !targets.length) return;
+    var had = selected != null || targets.length || dropType != null;
     selected = null;
     targets = [];
+    dropType = null;
+    if (!had) return;
+    applyHighlights();
+    if (cb.onDeselect) cb.onDeselect();
+  }
+
+  /**
+   * Enter drop mode: highlighted squares are the legal drop targets and a
+   * click on one calls onMove(-1, sq, type).
+   */
+  function setDropMode(inTargets, type) {
+    selected = -1;
+    dropType = type || null;
+    targets = inTargets || [];
     applyHighlights();
   }
 
@@ -279,8 +316,9 @@
       if (targets[i].sq === to) { ok = true; break; }
     }
     if (!ok) return false;
+    var dt = dropType;
     deselect();
-    if (cb.onMove) cb.onMove(from, to);
+    if (cb.onMove) cb.onMove(from, to, dt);
     return true;
   }
 
@@ -290,13 +328,18 @@
     var sq = squareFromPoint(e.clientX, e.clientY);
     if (sq < 0) return;
 
-    // click on a highlighted target → move
+    // click on a highlighted target → move (or drop, when selected === -1)
     if (selected != null) {
       var isTarget = false;
       for (var i = 0; i < targets.length; i++) if (targets[i].sq === sq) { isTarget = true; break; }
       if (isTarget) {
         e.preventDefault();
         tryMove(selected, sq);
+        return;
+      }
+      // drop mode: clicking anything that is not a legal target cancels it
+      if (selected === -1) {
+        deselect();
         return;
       }
     }
@@ -428,6 +471,7 @@
     syncAnimated: syncAnimated,
     setHighlights: setHighlights,
     setStatic: setStatic,
+    setDropMode: setDropMode,
     select: select,
     askPromotion: askPromotion,
 

@@ -2,9 +2,9 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#312e2b" />
-  <title>Chess — Play Chess Online</title>
+  <title>Chess — Lobby</title>
   <script>
     (function () {
       try {
@@ -17,162 +17,142 @@
     })();
   </script>
   <link rel="stylesheet" href="assets/style.css" />
+  <link rel="stylesheet" href="assets/lobby.css" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♞</text></svg>" />
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
-<body>
-  <!-- ======================================================= top bar ==== -->
-  <header class="topbar">
-    <div class="logo"><span class="logo-mark">♞</span><span class="logo-text">Chess</span></div>
+<body class="lobby-page">
+
+  <!-- ==================================================== top header ==== -->
+  <header class="lobby-top">
+    <a class="logo lobby-logo" href="index.html">
+      <span class="logo-mark">♞</span><span class="logo-text">Chess</span>
+    </a>
+
+    <nav class="lobby-nav" id="lobby-nav">
+      <button class="lnav on" data-tab="play">Play</button>
+      <button class="lnav" data-tab="puzzles">Puzzles</button>
+      <button class="lnav" data-tab="learn">Learn</button>
+      <button class="lnav" data-tab="watch">Watch</button>
+    </nav>
+
     <div class="topbar-spacer"></div>
-    <button class="tb-btn" id="btn-new" title="New game"><i data-lucide="plus"></i><span>New Game</span></button>
-    <button class="tb-btn icon-only" id="btn-theme" title="Toggle theme"><i data-lucide="sun"></i></button>
-    <button class="tb-btn icon-only" id="btn-settings" title="Settings"><i data-lucide="settings"></i></button>
+
+    <!-- HUD / profile bar -->
+    <div class="hud" id="hud">
+      <button class="hud-friends" id="hud-friends" title="Friends online">
+        <i data-lucide="users"></i>
+        <span id="online-count">0</span>
+        <em class="dot-live"></em>
+      </button>
+
+      <button class="hud-profile" id="hud-profile" aria-haspopup="true" aria-expanded="false">
+        <span class="avatar" id="hud-avatar">P</span>
+        <span class="hud-id">
+          <b id="hud-name">Player</b>
+          <span class="hud-ratings">
+            <span class="rating-chip" title="Blitz rating"><i data-lucide="zap"></i><span id="r-blitz">1540</span></span>
+            <span class="rating-chip" title="Rapid rating"><i data-lucide="timer"></i><span id="r-rapid">1680</span></span>
+          </span>
+        </span>
+        <span class="crown" id="hud-crown" title="Membership active"><i data-lucide="crown"></i></span>
+        <i class="hud-caret" data-lucide="chevron-down"></i>
+      </button>
+
+      <div class="hud-menu" id="hud-menu" hidden>
+        <div class="hud-menu-head">
+          <span class="avatar big" id="menu-avatar">P</span>
+          <div>
+            <b id="menu-name">Player</b>
+            <span class="muted" id="menu-sub">Blitz 1540 · Rapid 1680</span>
+          </div>
+        </div>
+        <button class="hud-item" id="mi-profile"><i data-lucide="user"></i>Profile &amp; match history</button>
+        <button class="hud-item" id="mi-settings"><i data-lucide="settings"></i>Settings</button>
+        <button class="hud-item danger" id="mi-clear"><i data-lucide="trash-2"></i>Clear match history</button>
+      </div>
+    </div>
   </header>
 
-  <!-- ========================================================= game ====== -->
-  <main class="game-layout">
-    <section class="board-col">
-      <!-- opponent card -->
-      <div class="player-card" id="card-top">
-        <div class="avatar" id="avatar-top">O</div>
-        <div class="pinfo">
-          <div class="pname" id="name-top">Opponent</div>
-          <div class="pcap" id="cap-top"></div>
-        </div>
-        <div class="clock" id="clock-top">10:00</div>
-      </div>
+  <!-- ======================================================== body ====== -->
+  <main class="lobby-body">
 
-      <!-- board -->
-      <div class="board-frame" id="board-frame">
-        <div id="board">
-          <div id="sq-layer"></div>
-          <div id="piece-layer"></div>
-          <div id="promo" class="promo-overlay" hidden>
-            <div class="promo-panel">
-              <button data-p="q"><img alt="Queen" /></button>
-              <button data-p="r"><img alt="Rook" /></button>
-              <button data-p="b"><img alt="Bishop" /></button>
-              <button data-p="n"><img alt="Knight" /></button>
-              <button class="promo-cancel" data-p="" title="Cancel">✕</button>
-            </div>
+    <!-- reverse-tilted control rail (decorative watermark + green seam) -->
+    <div class="rail" id="rail" aria-hidden="true">
+      <div class="rail-watermark"></div>
+      <div class="rail-edge"></div>
+    </div>
+
+    <!-- dynamic preview stage -->
+    <section class="stage" id="stage">
+      <div class="stage-inner">
+        <div class="stage-board" id="stage-board" aria-hidden="true"></div>
+        <div class="stage-copy">
+          <span class="stage-kicker" id="stage-kicker">LIVE EVENT</span>
+          <h1 class="stage-title" id="stage-title">Speed Chess Championship</h1>
+          <p class="stage-sub" id="stage-sub">Grandmasters blitzing it out — round 4 in progress.</p>
+          <div class="stage-actions">
+            <button class="btn primary" id="stage-cta">Watch live</button>
+            <button class="btn ghost" id="stage-cta2">Details</button>
           </div>
         </div>
       </div>
-
-      <!-- own card -->
-      <div class="player-card" id="card-bottom">
-        <div class="avatar" id="avatar-bottom">Y</div>
-        <div class="pinfo">
-          <div class="pname" id="name-bottom">You</div>
-          <div class="pcap" id="cap-bottom"></div>
-        </div>
-        <div class="clock" id="clock-bottom">10:00</div>
-      </div>
+      <div class="stage-dots" id="stage-dots" aria-hidden="true"></div>
     </section>
-
-    <!-- sidebar -->
-    <aside class="sidebar">
-      <div class="side-head">
-        <span id="status-line">White to move</span>
-        <span id="thinking" hidden>Thinking<i>.</i><i>.</i><i>.</i></span>
-      </div>
-
-      <div class="tabs">
-        <button class="tab on" id="tab-game">Game</button>
-        <button class="tab" id="tab-chat" hidden>Chat</button>
-      </div>
-
-      <div class="tab-panel" id="panel-game">
-        <div id="view-bar" hidden>
-          <span id="view-text">Viewing history</span>
-          <button id="btn-live">Go to live</button>
-        </div>
-        <div id="movelist"><div class="mv-empty">Moves will appear here</div></div>
-      </div>
-
-      <div class="tab-panel" id="panel-chat" hidden>
-        <div id="chat-log"><div class="chat-hint">Chat with everyone in the room</div></div>
-        <form id="chat-form" autocomplete="off">
-          <input id="chat-input" maxlength="200" placeholder="Say something…" />
-          <button type="submit" id="chat-send">Send</button>
-        </form>
-      </div>
-
-      <div class="actions">
-        <button id="btn-resign"><i data-lucide="flag"></i>Resign</button>
-        <button id="btn-draw"><i data-lucide="equal"></i>Draw</button>
-        <button id="btn-takeback"><i data-lucide="undo-2"></i>Takeback</button>
-        <button id="btn-flip"><i data-lucide="arrow-left-right"></i>Flip</button>
-      </div>
-
-      <div id="room-line" hidden>
-        Room <code id="room-code-side">------</code>
-        <button id="btn-copy-link2">Copy link</button>
-      </div>
-    </aside>
   </main>
 
-  <!-- ==================================================== new game ======= -->
-  <div class="modal-overlay" id="modal-new" hidden>
-    <div class="modal">
-      <button class="modal-close" data-close="modal-new">✕</button>
-      <h2>New Game</h2>
+  <!-- Floating nav stack — anchored to the lower-left edge of the window.
+       Kept outside .rail so the rail's clip-path cannot clip it. -->
+  <nav class="rail-menu" id="rail-menu" aria-label="Main"><!-- buttons injected --></nav>
 
-      <div class="mode-cards">
-        <button class="mode-card selected" data-mode="ai"><i data-lucide="cpu"></i><span>Computer</span></button>
-        <button class="mode-card" data-mode="local"><i data-lucide="users"></i><span>Two Players</span></button>
-        <button class="mode-card" data-mode="online"><i data-lucide="globe"></i><span>Online</span></button>
-      </div>
-
-      <div class="opt-group" id="opt-ai">
-        <label class="opt-label">Difficulty</label>
-        <div class="seg" id="seg-level">
-          <button data-v="1">1</button><button data-v="2">2</button>
-          <button data-v="3">3</button><button data-v="4" class="on">4</button>
-          <button data-v="5">5</button><button data-v="6">6</button>
-          <button data-v="7">7</button><button data-v="8">8</button>
-        </div>
-        <p class="hint" id="level-hint">Level 4 — casual club player</p>
-      </div>
-
-      <div class="opt-group" id="opt-online" hidden>
-        <button class="btn primary wide" id="btn-create-room"><i data-lucide="link"></i>Create room</button>
-        <div class="or">or join a friend</div>
-        <div class="join-row">
-          <input id="join-code" maxlength="12" placeholder="Room code" spellcheck="false" />
-          <button class="btn" id="btn-join-room">Join</button>
-        </div>
-        <p class="hint">Share your link — friends join as players, extra visitors watch.</p>
-      </div>
-
-      <label class="opt-label" id="lbl-side">Play as</label>
-      <div class="seg" id="seg-side">
-        <button data-v="w">White</button>
-        <button data-v="rand" class="on">Random</button>
-        <button data-v="b">Black</button>
-      </div>
-
-      <label class="opt-label">Time control</label>
-      <div class="seg" id="seg-tc">
-        <button data-v="1+0">1|0</button>
-        <button data-v="3+2">3|2</button>
-        <button data-v="5+0">5|0</button>
-        <button data-v="10+0" class="on">10|0</button>
-        <button data-v="15+10">15|10</button>
-        <button data-v="30+0">30|0</button>
-        <button data-v="inf">∞</button>
-      </div>
-
-      <button class="btn primary wide" id="btn-start-game">Start Game</button>
+  <!-- ============================================== friends dock ======== -->
+  <aside class="friends-dock" id="friends-dock" hidden>
+    <div class="fd-head">
+      <b>Friends</b>
+      <span class="fd-count" id="fd-count">0 online</span>
+      <button class="fd-close" id="fd-close" title="Close"><i data-lucide="x"></i></button>
     </div>
+    <ul class="fd-list" id="fd-list"></ul>
+    <div class="fd-requests" id="fd-requests"></div>
+  </aside>
+
+  <!-- ============================================ profile / history ===== -->
+  <div class="sheet-overlay" id="profile-overlay" hidden>
+    <section class="sheet" id="profile-sheet" role="dialog" aria-label="Profile">
+      <button class="modal-close" id="profile-close">✕</button>
+      <h2>Profile</h2>
+
+      <div class="prof-head">
+        <span class="avatar big" id="prof-avatar">P</span>
+        <div class="prof-id">
+          <input id="prof-name" maxlength="24" placeholder="Your name" spellcheck="false" />
+          <span class="prof-ratings">
+            <span class="rating-chip"><i data-lucide="zap"></i>Blitz <b id="prof-blitz">1540</b></span>
+            <span class="rating-chip"><i data-lucide="timer"></i>Rapid <b id="prof-rapid">1680</b></span>
+            <span class="rating-chip"><i data-lucide="gauge"></i>Bullet <b id="prof-bullet">1420</b></span>
+            <span class="rating-chip vip" id="prof-vip"><i data-lucide="crown"></i>VIP</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="hist-head">
+        <h3>Match history</h3>
+        <span class="muted" id="hist-meta">0 games</span>
+      </div>
+      <ul class="hist-list" id="hist-list"></ul>
+      <p class="hint" id="hist-empty" hidden>No games yet — play one and it lands here.</p>
+
+      <div class="btn-row">
+        <button class="btn" id="hist-clear"><i data-lucide="trash-2"></i>Clear all</button>
+        <button class="btn primary" id="prof-done">Done</button>
+      </div>
+    </section>
   </div>
 
-  <!-- ==================================================== settings ======= -->
-  <div class="modal-overlay" id="modal-settings" hidden>
-    <div class="modal wide-modal">
-      <button class="modal-close" data-close="modal-settings">✕</button>
+  <!-- ============================================== settings =========== -->
+  <div class="sheet-overlay" id="settings-overlay" hidden>
+    <section class="sheet" id="settings-sheet" role="dialog" aria-label="Settings">
+      <button class="modal-close" id="settings-close">✕</button>
       <h2>Settings</h2>
 
       <label class="opt-label">Board</label>
@@ -187,67 +167,22 @@
       <div class="set-row"><span>Show legal moves</span><input type="checkbox" class="switch" id="set-hints" /></div>
       <div class="set-row"><span>Board coordinates</span><input type="checkbox" class="switch" id="set-coords" /></div>
       <div class="set-row"><span>Move animation</span><input type="checkbox" class="switch" id="set-anim" /></div>
-
-      <button class="btn primary wide" id="btn-settings-close">Done</button>
-    </div>
-  </div>
-
-  <!-- ================================================== game over ======== -->
-  <div class="modal-overlay" id="modal-gameover" hidden>
-    <div class="modal small">
-      <div class="go-icon" id="go-icon">♚</div>
-      <h2 id="go-title">Game over</h2>
-      <p id="go-sub">Checkmate</p>
-      <div class="btn-row">
-        <button class="btn primary" id="btn-go-rematch">Rematch</button>
-        <button class="btn" id="btn-go-new">New Game</button>
-        <button class="btn ghost" id="btn-go-review">Review</button>
+      <div class="set-row">
+        <span>Analyze games by default <small class="sub">real-time eval bar + move icons</small></span>
+        <input type="checkbox" class="switch" id="set-analyze" />
       </div>
-    </div>
-  </div>
 
-  <!-- ==================================================== confirm ======== -->
-  <div class="modal-overlay" id="modal-confirm" hidden>
-    <div class="modal small">
-      <p id="confirm-text">Are you sure?</p>
       <div class="btn-row">
-        <button class="btn" id="confirm-no">No</button>
-        <button class="btn primary" id="confirm-yes">Yes</button>
+        <button class="btn primary" id="settings-done">Done</button>
       </div>
-    </div>
-  </div>
-
-  <!-- ====================================================== room ========= -->
-  <div class="modal-overlay" id="modal-room" hidden>
-    <div class="modal small">
-      <button class="modal-close" data-close="modal-room">✕</button>
-      <h2>Room created</h2>
-      <div class="room-code" id="room-code">------</div>
-      <button class="btn wide" id="btn-copy-link"><i data-lucide="copy"></i>Copy invite link</button>
-      <p class="hint center" id="room-status">Waiting for an opponent…</p>
-      <div class="waiting-dots" id="room-dots"><i>.</i><i>.</i><i>.</i></div>
-      <button class="btn ghost wide" id="btn-room-leave">Leave room</button>
-    </div>
-  </div>
-
-  <!-- ================================================== reconnect ======== -->
-  <div class="modal-overlay" id="modal-reconnect" hidden>
-    <div class="modal small">
-      <h2 id="reconnect-title">Reconnecting…</h2>
-      <p class="hint center" id="reconnect-sub">Restoring your game</p>
-      <div class="waiting-dots"><i>.</i><i>.</i><i>.</i></div>
-    </div>
+    </section>
   </div>
 
   <div id="toast" hidden></div>
 
-  <!-- ==================================================== scripts ======== -->
-  <script src="assets/chess.js"></script>
   <script src="assets/themes.js"></script>
-  <script src="assets/sound.js"></script>
-  <script src="assets/ai.js"></script>
-  <script src="assets/net.js"></script>
-  <script src="assets/ui.js"></script>
-  <script src="assets/app.js"></script>
+  <script src="assets/archive.js"></script>
+  <script src="assets/profile.js"></script>
+  <script src="assets/lobby.js"></script>
 </body>
 </html>

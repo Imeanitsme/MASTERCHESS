@@ -279,6 +279,24 @@
     this.hands = { w: emptyHand(), b: emptyHand() };
     this.pm = new Array(64).fill(false);
 
+    // variant extras: three-check counters / crazyhouse pockets + promoted
+    if (this.variant === "threecheck" && parts[6]) {
+      var cc = parts[6].split(",");
+      this.checks = {
+        w: parseInt(cc[0], 10) || 0,
+        b: parseInt(cc[1], 10) || 0,
+      };
+    } else if (this.variant === "crazyhouse") {
+      if (parts[6]) setHandFen(this.hands.w, parts[6]);
+      if (parts[7]) setHandFen(this.hands.b, parts[7]);
+      if (parts[8] && parts[8] !== "-") {
+        for (var pi = 0; pi + 1 < parts[8].length; pi += 2) {
+          var pIdx = squareToIndex(parts[8].slice(pi, pi + 2));
+          if (pIdx >= 0) this.pm[pIdx] = true;
+        }
+      }
+    }
+
     this._stack = [];
     this._history = [];
     this._keys = [this.positionKey()];
@@ -321,6 +339,18 @@
         (this.castling.bk ? "k" : "") +
         (this.castling.bq ? "q" : "") || "-";
     }
+    var extra = "";
+    if (this.variant === "threecheck") {
+      extra = " " + this.checks.w + "," + this.checks.b;
+    } else if (this.variant === "crazyhouse") {
+      extra =
+        " " +
+        handFen(this.hands.w, true) +
+        " " +
+        handFen(this.hands.b, false) +
+        " " +
+        pmFen(this.pm);
+    }
     return (
       out.join("/") +
       " " +
@@ -332,9 +362,37 @@
       " " +
       this.halfmove +
       " " +
-      this.fullmove
+      this.fullmove +
+      extra
     );
   };
+
+  /** Pocket as FEN piece letters (white uppercase / black lowercase). */
+  function handFen(h, white) {
+    var s = "";
+    var order = ["p", "n", "b", "r", "q"];
+    for (var i = 0; i < order.length; i++) {
+      for (var c = 0; c < h[order[i]]; c++) {
+        s += white ? order[i].toUpperCase() : order[i];
+      }
+    }
+    return s || "-";
+  }
+
+  function setHandFen(h, tok) {
+    if (!tok || tok === "-") return;
+    for (var i = 0; i < tok.length; i++) {
+      var t = tok[i].toLowerCase();
+      if (h[t] !== undefined) h[t]++;
+    }
+  }
+
+  /** Squares holding promoted pieces, concatenated (or "-"). */
+  function pmFen(pm) {
+    var s = "";
+    for (var i = 0; i < 64; i++) if (pm[i]) s += squareName(i);
+    return s || "-";
+  }
 
   /** Board + turn + castling + (legal) ep — used for repetition detection. */
   ChessGame.prototype.positionKey = function () {
@@ -369,6 +427,7 @@
       key += " +" + this.checks.w + "," + this.checks.b;
     } else if (this.variant === "crazyhouse") {
       key += " " + handKey(this.hands.w) + " " + handKey(this.hands.b);
+      key += " " + pmFen(this.pm);
     }
     return key;
   };

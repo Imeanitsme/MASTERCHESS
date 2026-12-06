@@ -13,6 +13,7 @@
   var Themes = global.Themes;
   var Sound = global.Sound;
   var AI = global.AI;
+  var Analyzer = global.Analyzer;
   var Net = global.Net;
   var UI = global.UI;
 
@@ -37,6 +38,8 @@
     level: 4,
     side: "rand",
     tc: "10+0",
+    variant: "standard",
+    analyze: false,
     name: "",
   };
 
@@ -76,6 +79,15 @@
     mode: "ai",
     level: 4,
     tc: "10+0",
+    variant: "standard",
+    analyze: false,
+    startFen: E.START_FEN,
+    marks: [],           // per-move classification while analyzing
+    evals: [],           // per-position eval (white POV centipawns) while analyzing
+    matchId: null,       // archive id of the current game once it ends
+    analyzed: false,     // whether the archived game carries analysis
+    reviewMode: false,   // opened from the lobby archive (read-only)
+    dropType: null,      // crazyhouse piece type selected for dropping
     mySide: null,        // "w" | "b" | null (local 2P / spectator)
     hostSide: null,      // online: colour the host plays
     orientation: "w",
@@ -89,7 +101,7 @@
     thinking: false,
     onlineNames: null,   // { w: name, b: name }
     awaitingState: false,
-    pendingOnline: null, // { hostSide, tc } while waiting for opponent
+    pendingOnline: null, // { hostSide, tc, variant, analyze } while waiting
     pendingTb: null,     // online takeback awaiting an answer
   };
 
@@ -101,6 +113,7 @@
   function colorName(c) { return c === "w" ? "White" : "Black"; }
 
   function nameOf(color) {
+    if (S.reviewMode && S.names && S.names[color]) return S.names[color];
     if (S.mode === "online" && S.onlineNames && S.onlineNames[color]) return S.onlineNames[color];
     if (S.mode === "ai") return color === S.mySide ? "You" : "Computer";
     return colorName(color);
@@ -176,6 +189,8 @@
     UI.setHints(settings.hints);
 
     $("board").classList.toggle("no-coords", !settings.coords);
+    // .board-anim is what actually gives pieces their slide transition
+    $("board").classList.toggle("board-anim", !!settings.anim);
     $("board").classList.toggle("no-anim", !settings.anim);
 
     Sound.setEnabled(settings.sound);
@@ -239,7 +254,8 @@
 
   // ------------------------------------------------------ new-game modal ---
 
-  var selMode = "ai", selLevel = 4, selSide = "rand", selTc = "10+0";
+  var selMode = "ai", selLevel = 4, selSide = "rand", selTc = "10+0",
+      selVariant = "standard", selAnalyze = false;
 
   function wireSeg(id, onPick) {
     var el = $(id);
@@ -259,6 +275,8 @@
     $("opt-ai").hidden = selMode !== "ai";
     $("opt-online").hidden = selMode !== "online";
     $("level-hint").textContent = AI.levelHints[selLevel] || "";
+    var v = E.VARIANTS[selVariant] || E.VARIANTS.standard;
+    $("variant-hint").textContent = v.desc || v.name;
   }
 
   function selectSeg(id, value) {
@@ -272,9 +290,13 @@
     selLevel = settings.level;
     selSide = settings.side;
     selTc = settings.tc;
+    selVariant = settings.variant || "standard";
+    selAnalyze = !!settings.analyze;
     selectSeg("seg-level", String(selLevel));
     selectSeg("seg-side", selSide);
     selectSeg("seg-tc", selTc);
+    $("sel-variant").value = selVariant;
+    $("opt-analyze").checked = selAnalyze;
     updateNewGameUI();
     openModal("modal-new");
     AI.preload();
@@ -335,18 +357,21 @@
 
     var wrap = $("cap-" + pos);
     wrap.innerHTML = "";
-    data.cap[color].forEach(function (p) {
-      var img = document.createElement("img");
-      img.src = Themes.pieceUrl(settings.pieces, E.colorOf(p) + p.toLowerCase());
-      img.alt = p;
-      wrap.appendChild(img);
-    });
-    var lead = color === "w" ? data.diff : -data.diff;
-    if (lead > 0) {
-      var span = document.createElement("span");
-      span.className = "diff";
-      span.textContent = "+" + lead;
-      wrap.appendChild(span);
+    // crazyhouse: captured pieces go to the pocket instead of the card
+    if (S.variant !== "crazyhouse") {
+      data.cap[color].forEach(function (p) {
+        var img = document.createElement("img");
+        img.src = Themes.pieceUrl(settings.pieces, E.colorOf(p) + p.toLowerCase());
+        img.alt = p;
+        wrap.appendChild(img);
+      });
+      var lead = color === "w" ? data.diff : -data.diff;
+      if (lead > 0) {
+        var span = document.createElement("span");
+        span.className = "diff";
+        span.textContent = "+" + lead;
+        wrap.appendChild(span);
+      }
     }
   }
 
@@ -383,7 +408,13 @@
       return;
     }
     var text = colorName(game.turn) + " to move";
+    if (S.variant !== "standard") {
+      text = (E.VARIANTS[S.variant] || {}).name + " \u00B7 " + text;
+    }
     if (S.mode === "online" && S.mySide == null) text = "Watching \u00B7 " + text;
+    if (S.variant === "threecheck" && game.checks) {
+      text += " \u00B7 Checks " + game.checks.w + "\u2013" + game.checks.b;
+    }
     if (game.inCheck(game.turn)) text += " \u00B7 Check";
     el.textContent = text;
   }
@@ -396,7 +427,8 @@
     var playing = S.started && !S.over && (S.mode === "local" || S.mySide != null);
     $("btn-resign").disabled = !playing;
     $("btn-draw").disabled = !playing;
-    $("btn-takeback").disabled = !playing || game.ply() === 0;
+    // takebacks would destroy the analysis trail — off while analyzing
+    $("btn-takeback").disabled = !playing || game.ply() === 0 || S.analyze;
   }
 
   function renderMoveList() {
@@ -418,8 +450,39 @@
     if (S.viewPly == null) el.scrollTop = el.scrollHeight;
   }
 
+  var MI_GLYPH = {
+    book: "\u2261",
+    brilliant: "!!",
+    great: "!",
+    best: "\u2605",
+    excellent: "\u2713",
+    good: "\u2713",
+    inaccuracy: "?!",
+    mistake: "?",
+    blunder: "??",
+  };
+  var MI_TITLE = {
+    book: "Book move",
+    brilliant: "Brilliant move",
+    great: "Great move",
+    best: "Best move",
+    excellent: "Excellent move",
+    good: "Good move",
+    inaccuracy: "Inaccuracy",
+    mistake: "Mistake",
+    blunder: "Blunder",
+  };
+
   function mvButton(m, ply, current) {
-    return '<button class="mv' + (ply === current ? " current" : "") + '" data-ply="' + ply + '">' + m.san + "</button>";
+    var cls = S.marks[ply - 1];
+    var icon =
+      cls && MI_GLYPH[cls]
+        ? '<span class="mi mi-' + cls + '" title="' + (MI_TITLE[cls] || cls) + '">' + MI_GLYPH[cls] + "</span>"
+        : "";
+    return (
+      '<button class="mv' + (ply === current ? " current" : "") + '" data-ply="' + ply + '">' +
+      m.san + icon + "</button>"
+    );
   }
 
   function refreshViewBar() {
@@ -461,8 +524,12 @@
     renderStatus();
     renderThinking();
     renderActions();
+    renderHands();
+    updateEvalBar();
     refreshViewBar();
     refreshHighlights();
+    updateReplayBar();
+    updatePieceBadge();
   }
 
   // ------------------------------------------------------------ clocks -----
@@ -513,6 +580,7 @@
 
   function myTurn() {
     if (!S.started || S.over || S.viewPly != null) return false;
+    if (S.reviewMode) return false;
     if (S.mode === "local") return true;
     if (S.mySide == null) return false;
     return game.turn === S.mySide;
@@ -544,8 +612,23 @@
     return false;
   }
 
-  function onMove(fromIdx, toIdx) {
+  function onMove(fromIdx, toIdx, drop) {
     if (!S.started || S.over) return;
+
+    // crazyhouse drop (from === -1 comes from the pocket / drop mode)
+    if (fromIdx === -1) {
+      var d = drop || S.dropType;
+      S.dropType = null;
+      if (!d) return;
+      if (S.mode === "online" && !Net.isHost()) {
+        if (commitMove(-1, toIdx, null, d)) {
+          Net.send({ type: "move", drop: d, to: E.squareName(toIdx) });
+        }
+        return;
+      }
+      commitMove(-1, toIdx, null, d);
+      return;
+    }
 
     var play = function (promo) {
       if (S.mode === "online" && !Net.isHost()) {
@@ -576,24 +659,29 @@
 
   /**
    * Apply a move to the live game and update everything.
+   * @param {number} fromIdx  board index, or -1 for a drop
+   * @param {string} [drop]   crazyhouse piece type for drops
    * @returns {boolean} false when the move was illegal
    */
-  function commitMove(fromIdx, toIdx, promotion) {
+  function commitMove(fromIdx, toIdx, promotion, drop) {
     if (S.over) return false;
 
     // charge the mover for the time they used — this must happen BEFORE the
     // move, while it is still their turn
     syncClocks();
 
-    var mv = game.move({
-      from: E.squareName(fromIdx),
-      to: E.squareName(toIdx),
-      promotion: promotion || undefined,
-    });
+    var mv = drop
+      ? game.move({ drop: drop, to: E.squareName(toIdx) })
+      : game.move({
+          from: E.squareName(fromIdx),
+          to: E.squareName(toIdx),
+          promotion: promotion || undefined,
+        });
     if (!mv) {
       Sound.illegal();
       return false;
     }
+    S.dropType = null;
 
     if (S.tc !== "inf") {
       S.clocks[mv.color] = Math.max(0, S.clocks[mv.color]) + S.inc;
@@ -618,8 +706,11 @@
     renderStatus();
     renderClocks();
     renderActions();
+    renderHands();
 
     if (st.check && !st.over) Sound.check();
+
+    syncAnalysis();
 
     if (st.over) {
       endGame(st.result, st.reason, {});
@@ -632,6 +723,277 @@
     return true;
   }
 
+  // ------------------------------------------------------- analysis -------
+
+  function syncAnalysis() {
+    if (!S.analyze || !S.started || !Analyzer) return;
+    Analyzer.update({
+      startFen: S.startFen,
+      variant: S.variant,
+      sans: game.history().map(function (m) { return m.san; }),
+    });
+  }
+
+  var lastEval = null;
+
+  function onAnalyzerEval(ev) {
+    lastEval = ev;
+    // archive the eval for the position currently at the end of the line
+    if (S.analyze && ev && ev.cp != null) {
+      var ply = game.ply();
+      if (S.evals.length < ply + 1) S.evals.length = ply + 1;
+      S.evals[ply] = ev.cp;
+    }
+    updateEvalBar();
+  }
+
+  function updateEvalBar() {
+    var bar = $("eval-bar");
+    var show = S.analyze && S.started;
+    bar.hidden = !show;
+    var col = qs(".board-col");
+    if (col) col.classList.toggle("with-bar", show);
+    if (!show) return;
+
+    var flip = UI.orientation() === "b";
+    bar.classList.toggle("flip", flip);
+
+    // Eval for the position being inspected. Stored evals are indexed by
+    // ply, so a finished game replays its own bar without re-running the
+    // engine; the live engine result only applies to the head position.
+    var total = game.history().length;
+    var ply = S.viewPly != null ? S.viewPly : total;
+    var atHead = ply === total;
+    var cp = null;
+    var mate = null;
+    if (S.evals && S.evals[ply] != null) {
+      cp = S.evals[ply];
+      if (atHead && lastEval && lastEval.mate != null) mate = lastEval.mate;
+    } else if (atHead && lastEval && lastEval.cp != null) {
+      cp = lastEval.cp;
+      mate = lastEval.mate != null ? lastEval.mate : null;
+    }
+
+    bar.classList.toggle("pending", cp == null);
+    if (cp == null) return;
+
+    var pct = 100 / (1 + Math.exp(-cp / 400));
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    $("eval-fill").style.height = pct + "%";
+
+    var label;
+    if (mate != null) {
+      label = (mate > 0 ? "" : "\u2212") + "M" + Math.abs(mate);
+    } else if (cp >= 50000) label = "M";
+    else if (cp <= -50000) label = "\u2212M";
+    else if (Math.abs(cp) >= 1000) label = (cp >= 0 ? "+" : "\u2212") + Math.abs(Math.round(cp / 100));
+    else label = (cp >= 0 ? "+" : "\u2212") + (Math.abs(cp) / 100).toFixed(1);
+    $("eval-text").textContent = label;
+
+    // label sits at the bottom of the bar — pick a readable colour
+    var overWhite = !flip ? pct >= 15 : pct >= 85;
+    $("eval-text").style.color = overWhite ? "#262421" : "#f2f2f2";
+  }
+
+  function onAnalyzerMark(i, cls) {
+    S.marks[i] = cls;
+    renderMoveList();
+    updatePieceBadge();
+    if (S.over) maybeFinishPostMatch();
+  }
+
+  // ---------------------------------------------------- post-match -------
+
+  /**
+   * Open an archived match from the lobby in read-only analysis mode.
+   * @param {string} id match id, or "last" for the most recent game
+   */
+  function openReview(id) {
+    if (!global.Archive) { setTimeout(openNewGame, 350); return; }
+    var rec = id === "last" ? Archive.list()[0] : Archive.get(id);
+    if (!rec) {
+      toast("No saved match to review");
+      setTimeout(openNewGame, 350);
+      return;
+    }
+
+    startGame({
+      mode: rec.mode === "online" ? "local" : rec.mode,
+      level: rec.level || settings.level,
+      sideChoice: "w",
+      tc: rec.tc || "inf",
+      variant: rec.variant || "standard",
+      startFen: rec.startFen || undefined,
+      analyze: false,
+      review: true,
+    });
+
+    // replay the recorded moves onto the archived start position
+    var sans = rec.sans || [];
+    for (var i = 0; i < sans.length; i++) {
+      var mv = game.move(sans[i]);
+      if (mv) S.fens.push(game.fen());
+      else break; // SAN the engine no longer understands — stop cleanly
+    }
+
+    S.names = rec.names || null;
+    S.result = rec.result;
+    S.reason = rec.reason;
+    S.loser = rec.loser;
+    S.over = true;
+    S.running = false;
+    S.reviewMode = true;
+    S.matchId = rec.id;
+    S.analyzed = !!rec.analyzed;
+    if (Array.isArray(rec.marks)) S.marks = rec.marks.slice();
+    if (Array.isArray(rec.evals)) S.evals = rec.evals.slice();
+
+    // give the player their own side so the name cards read naturally
+    if (rec.mySide) { S.mySide = rec.mySide; S.orientation = rec.mySide; }
+    else { S.mySide = null; S.orientation = "w"; }
+
+    S.running = false;
+    UI.setOrientation(S.orientation);
+    UI.setBoard(game.board);
+    UI.setInteractive(false);
+    closeGameModals();
+    showTab("game");
+    renderAll();
+
+    // jump to the start of the game with the floating controls ready
+    setView(0);
+
+    // the review screen always shows the eval bar + move icons; re-run the
+    // analysis only when the archive does not carry it yet
+    S.analyze = true;
+    if (Analyzer) {
+      Analyzer.reset();
+      if (!S.analyzed || S.marks.length === 0) {
+        S.analyzed = false;
+        S.postMatch = true;
+        S.marks = [];
+        S.evals = [];
+        Analyzer.setEnabled(true);
+        toast("Analyzing saved game\u2026");
+      } else {
+        // marks already stored — just paint the board state from them
+        Analyzer.setEnabled(false);
+        syncAnalysis();
+      }
+    }
+    renderAll();
+
+    var crumb = $("crumb-mode");
+    if (crumb) crumb.textContent = "Review \u00B7 " + sans.length + " ply";
+  }
+  /**
+   * Run the analysis over a finished game on demand. Real-time analysis is
+   * still available as an option, but the default flow is: play, then review.
+   */
+  function startPostMatchAnalysis() {
+    if (!S.started) return;
+    if (S.analyze) { toast("Analysis is already running"); return; }
+    S.analyze = true;
+    S.postMatch = true;
+    Analyzer.reset();
+    Analyzer.setEnabled(true);
+    syncAnalysis();
+    renderAll();
+    toast("Analyzing game\u2026");
+    showTab("game");
+    // a game with no moves has nothing to classify
+    if (game.history().length === 0) maybeFinishPostMatch();
+  }
+
+  /** Called after every mark; persists once the whole game is classified. */
+  function maybeFinishPostMatch() {
+    if (!S.over) return;
+    var total = game.history().length;
+    var got = 0;
+    for (var i = 0; i < total; i++) if (S.marks[i]) got++;
+    if (got < total) return;
+    if (S.analyzed && S.postMatch === false) return;
+
+    S.postMatch = false;
+    updateArchiveAnalysis();
+    var el = $("go-saved");
+    if (el) {
+      el.hidden = false;
+      el.textContent = "Analysis saved to your match history";
+    }
+    if (!S.analyzedOnce) {
+      S.analyzedOnce = true;
+      toast("Analysis complete");
+    }
+  }
+
+  // ---------------------------------------------------- crazyhouse pockets -
+
+  function renderHands() {
+    var crazy = S.variant === "crazyhouse" && S.started;
+    $("hand-top").hidden = !crazy;
+    $("hand-bottom").hidden = !crazy;
+    if (!crazy) return;
+    fillHand($("hand-top"), other(S.orientation));
+    fillHand($("hand-bottom"), S.orientation);
+  }
+
+  function fillHand(el, color) {
+    el.innerHTML = "";
+    var h = game.hands[color];
+    if (!h) return;
+    ["q", "r", "b", "n", "p"].forEach(function (t) {
+      if (!h[t]) return;
+      var b = document.createElement("button");
+      b.className =
+        "hand-chip" + (S.dropType === t && game.turn === color && myTurn() ? " active" : "");
+      b.title = "Drop " + t.toUpperCase();
+      var img = document.createElement("img");
+      img.src = Themes.pieceUrl(settings.pieces, color + t);
+      img.alt = t.toUpperCase();
+      b.appendChild(img);
+      var c = document.createElement("span");
+      c.className = "hand-count";
+      c.textContent = h[t];
+      b.appendChild(c);
+      b.addEventListener("click", function () { pickHand(color, t); });
+      el.appendChild(b);
+    });
+  }
+
+  function dropTargets(t) {
+    var moves = game.moves();
+    var out = [], seen = {};
+    for (var i = 0; i < moves.length; i++) {
+      var m = moves[i];
+      if (m.drop !== t || seen[m.to]) continue;
+      seen[m.to] = true;
+      out.push({ sq: m.to, capture: false });
+    }
+    return out;
+  }
+
+  function pickHand(color, t) {
+    if (!S.started || S.over || S.viewPly != null) return;
+    if (!myTurn() || game.turn !== color) return;
+    if (S.dropType === t) {
+      S.dropType = null;
+      UI.deselect();
+      renderHands();
+      return;
+    }
+    S.dropType = t;
+    UI.setDropMode(dropTargets(t), t);
+    renderHands();
+  }
+
+  function onDeselectDrop() {
+    if (S.dropType == null) return;
+    S.dropType = null;
+    renderHands();
+  }
+
   // -------------------------------------------------------- game lifecycle -
 
   function startGame(cfg) {
@@ -641,6 +1003,17 @@
     S.tc = cfg.tc;
     S.inc = tc.inc;
     S.clocks = { w: tc.base, b: tc.base };
+    S.variant = cfg.variant || S.variant || settings.variant || "standard";
+    S.analyze = cfg.analyze != null ? !!cfg.analyze : !!settings.analyze;
+    S.startFen = cfg.startFen || E.startFen(S.variant);
+    S.marks = [];
+    S.evals = [];
+    S.matchId = null;
+    S.analyzed = false;
+    S.reviewMode = !!cfg.review;
+    S.postMatch = false;
+    S.analyzedOnce = false;
+    S.dropType = null;
     S.started = true;
     S.over = false;
     S.result = S.reason = S.loser = null;
@@ -653,9 +1026,14 @@
     S.tcInf = tc.base === Infinity;
     S.running = tc.base !== Infinity;
 
-    game = new E.ChessGame();
-    S.fens = [E.START_FEN];
+    game = new E.ChessGame(S.startFen, { variant: S.variant });
+    S.fens = [S.startFen];
     AI.cancel();
+
+    if (Analyzer) {
+      Analyzer.reset();
+      Analyzer.setEnabled(S.analyze);
+    }
 
     if (S.mode === "ai") {
       S.mySide = cfg.sideChoice === "rand"
@@ -689,6 +1067,7 @@
     if (S.mode === "online") $("room-code-side").textContent = Net.code() || "------";
     showTab("game");
     renderAll();
+    syncAnalysis();
 
     Sound.start();
     if (S.mode === "online" && Net.isHost()) broadcastState();
@@ -703,7 +1082,14 @@
     S.hostSide = oldGuest;
     Net.setHostSide(S.hostSide);
     if (guest) Net.setSide(guest, oldHost);
-    startGame({ mode: "online", tc: S.tc, hostSide: S.hostSide, guestName: guest });
+    startGame({
+      mode: "online",
+      tc: S.tc,
+      hostSide: S.hostSide,
+      guestName: guest,
+      variant: S.variant,
+      analyze: S.analyze,
+    });
   }
 
   function rematch() {
@@ -717,6 +1103,8 @@
       level: S.level,
       sideChoice: S.mode === "ai" ? other(S.mySide) : settings.side,
       tc: S.tc,
+      variant: S.variant,
+      analyze: S.analyze,
     });
     if (S.mode === "ai") toast("You are playing " + colorName(S.mySide) + " this game");
   }
@@ -732,10 +1120,28 @@
     S.viewPly = null;
     S.viewGame = null;
     S.running = false;
+    S.marks = [];
+    S.evals = [];
+    S.dropType = null;
+    S.reviewMode = false;
+    S.postMatch = false;
+    S.analyzedOnce = false;
+    S.analyzed = false;
+    S.matchId = null;
+    S.names = null;
+    S.result = S.reason = S.loser = null;
     game = new E.ChessGame();
     S.fens = [E.START_FEN];
+    S.analyze = false;
+    S.startFen = E.START_FEN;
     S.orientation = "w";
-    UI.setOrientation("w");
+    lastEval = null;
+    if (Analyzer) {
+      Analyzer.reset();
+      Analyzer.setEnabled(false);
+    }
+    var crumb = $("crumb-mode");
+    if (crumb) crumb.textContent = "Game";
     UI.setBoard(game.board);
     UI.setHighlights({ selected: null, targets: [], lastMove: null, check: null });
     UI.setInteractive(false);
@@ -769,6 +1175,13 @@
       case "agreement": return "Draw by agreement";
       case "resign": return S.loser != null ? nameOf(S.loser) + " resigned" : "Resigned";
       case "timeout": return S.loser != null ? nameOf(S.loser) + " lost on time" : "Flag fell";
+      case "exploded": return "King exploded";
+      case "hill": return "King reached the hill";
+      case "threecheck": return "Three checks delivered";
+      case "arrival": return S.result === "1/2-1/2"
+        ? "Both kings reached the 8th"
+        : "King reached the 8th rank";
+      case "horde": return "The horde was wiped out";
       default: return "Game over";
     }
   }
@@ -779,6 +1192,20 @@
     $("go-icon").textContent = !w ? "\u00BD" : w === "w" ? "\u2654" : "\u265A";
     $("go-title").textContent = !w ? "Draw" : nameOf(w) + " wins";
     $("go-sub").textContent = reasonLabel();
+
+    // no point re-running analysis that already exists
+    var analyzeBtn = $("btn-go-analyze");
+    analyzeBtn.hidden = S.analyze;
+    var saved = $("go-saved");
+    if (S.matchId) {
+      saved.hidden = false;
+      saved.textContent = S.analyzed
+        ? "Saved to your match history \u2014 analyzed"
+        : "Saved to your match history";
+    } else {
+      saved.hidden = true;
+    }
+
     openModal("modal-gameover");
   }
 
@@ -802,6 +1229,8 @@
 
     addChat(resultHeadline() + " \u2014 " + reasonLabel(), null, true);
 
+    saveMatch();
+
     if (settings.sound) {
       var w = winnerOf(result);
       var iWon = w != null && (S.mode === "local" ? false : w === S.mySide);
@@ -813,9 +1242,63 @@
     if (S.mode === "online" && Net.isHost()) broadcastState();
   }
 
+  /**
+   * Persist the finished game to the lobby's match archive so it can be
+   * replayed (with its analysis) later. Returns the stored id or null.
+   */
+  function saveMatch() {
+    if (!global.Archive || !S.started) return null;
+    // Online games are recorded on whichever side was actually playing;
+    // spectators still get a record but with mySide = null.
+    var names = S.onlineNames
+      ? { w: S.onlineNames.w, b: S.onlineNames.b }
+      : { w: null, b: null };
+    if (S.mode === "ai") {
+      names = { w: null, b: null };
+      names[S.mySide || "w"] = "You";
+      names[S.mySide === "w" ? "b" : "w"] = "Computer";
+    } else if (S.mode === "local") {
+      names = { w: "White", b: "Black" };
+    }
+
+    var id = Archive.add({
+      ts: Date.now(),
+      mode: S.mode,
+      variant: S.variant,
+      tc: S.tc,
+      level: S.mode === "ai" ? S.level : null,
+      result: S.result,
+      reason: S.reason,
+      loser: S.loser,
+      names: names,
+      mySide: S.mySide,
+      startFen: S.startFen,
+      sans: game.history().map(function (m) { return m.san; }),
+      marks: S.marks.slice(),
+      evals: S.evals.slice(),
+      analyzed: !!S.analyze,
+    });
+
+    S.matchId = id;
+    S.analyzed = !!S.analyze;
+    return id;
+  }
+
+  /** Re-persist the archive entry once a post-match analysis has run. */
+  function updateArchiveAnalysis() {
+    if (!global.Archive || !S.matchId) return;
+    Archive.update(S.matchId, {
+      marks: S.marks.slice(),
+      evals: S.evals.slice(),
+      analyzed: true,
+    });
+    S.analyzed = true;
+  }
+
   // ------------------------------------------------------ takeback / draw --
 
   function performTakeback(requester) {
+    if (S.analyze) return false; // analysis trail must stay intact
     if (game.ply() === 0) return false;
     AI.cancel();
     S.thinking = false;
@@ -849,6 +1332,10 @@
 
   function requestTakeback() {
     if (!S.started || S.over || game.ply() === 0) return;
+    if (S.analyze) {
+      toast("Takebacks are off while analyzing");
+      return;
+    }
     if (S.mode === "online") {
       if (S.mySide == null) return;
       askConfirm("Request a takeback?", function () {
@@ -932,6 +1419,7 @@
 
   function maybeScheduleAI() {
     if (S.mode !== "ai" || S.over || !S.started || S.viewPly != null) return;
+    if (S.reviewMode) return;
     if (game.turn === S.mySide) return;
 
     S.thinking = true;
@@ -944,8 +1432,12 @@
       if (S.mode !== "ai" || S.over || !S.started) return;
       if (game.fen() !== fenAtRequest) return; // position changed under us
       if (!mv) return;
+      if (mv.drop != null) {
+        commitMove(-1, E.squareToIndex(mv.to), null, mv.drop);
+        return;
+      }
       commitMove(E.squareToIndex(mv.from), E.squareToIndex(mv.to), mv.promotion);
-    });
+    }, { variant: S.variant });
   }
 
   // ------------------------------------------------------------ online -----
@@ -962,6 +1454,9 @@
       tc: S.tc,
       hostSide: S.hostSide,
       names: S.onlineNames,
+      variant: S.variant,
+      startFen: S.startFen,
+      analyze: S.analyze,
     };
   }
 
@@ -986,6 +1481,21 @@
     if (st.hostSide) S.hostSide = st.hostSide;
     if (st.names) S.onlineNames = st.names;
 
+    // variant / start position / analysis (host is authoritative)
+    var newVariant = st.variant || S.variant || "standard";
+    var newStartFen = st.startFen || E.startFen(newVariant);
+    var newAnalyze = st.analyze != null ? !!st.analyze : S.analyze;
+    var variantChanged = newVariant !== S.variant || newStartFen !== S.startFen;
+    var analyzeChanged = newAnalyze !== S.analyze;
+    S.variant = newVariant;
+    S.startFen = newStartFen;
+    S.analyze = newAnalyze;
+    if (analyzeChanged && Analyzer) {
+      Analyzer.setEnabled(S.analyze);
+      if (!S.analyze) S.marks = [];
+    }
+    if (variantChanged) S.marks = [];
+
     // determine our own colour from the name map; if the host renamed us
     // (duplicate names) keep the side the host assigned at connect time
     if (S.mode === "online") {
@@ -995,7 +1505,7 @@
     }
 
     var incoming = (st.moves || []).join(" ");
-    var identical = S.started && incoming === sanList();
+    var identical = S.started && !variantChanged && incoming === sanList();
 
     if (identical) {
       // just refresh clocks / result — no need to rebuild the position
@@ -1008,6 +1518,7 @@
         renderPlayers();
         renderStatus();
       }
+      if (analyzeChanged) syncAnalysis();
       return;
     }
 
@@ -1022,9 +1533,11 @@
     S.viewGame = null;
     S.thinking = false;
     S.running = S.started && !S.over && S.tc !== "inf";
+    S.marks = [];
+    S.dropType = null;
 
-    game = new E.ChessGame();
-    S.fens = [E.START_FEN];
+    game = new E.ChessGame(S.startFen, { variant: S.variant });
+    S.fens = [S.startFen];
     (st.moves || []).forEach(function (san) {
       var mv = game.move(san);
       if (mv) S.fens.push(game.fen());
@@ -1043,6 +1556,7 @@
     $("room-code-side").textContent = Net.code() || "------";
 
     renderAll();
+    syncAnalysis();
     if (S.over) setTimeout(showGameOver, 300);
     else if (S.mode === "ai") maybeScheduleAI();
   }
@@ -1053,7 +1567,11 @@
       case "move": {
         var ok = false;
         if (data.side && data.side === game.turn && !S.over && S.started) {
-          ok = commitMove(E.squareToIndex(m.from), E.squareToIndex(m.to), m.promotion);
+          if (m.drop != null) {
+            ok = commitMove(-1, E.squareToIndex(m.to), null, m.drop);
+          } else {
+            ok = commitMove(E.squareToIndex(m.from), E.squareToIndex(m.to), m.promotion);
+          }
         }
         // reject (or accept) — sync every guest either way
         broadcastState();
@@ -1200,6 +1718,13 @@
     wireSeg("seg-level", function (v) { selLevel = parseInt(v, 10); updateNewGameUI(); });
     wireSeg("seg-side", function (v) { selSide = v; });
     wireSeg("seg-tc", function (v) { selTc = v; });
+    $("sel-variant").addEventListener("change", function () {
+      selVariant = this.value;
+      updateNewGameUI();
+    });
+    $("opt-analyze").addEventListener("change", function () {
+      selAnalyze = this.checked;
+    });
 
     $("btn-start-game").addEventListener("click", function () {
       if (selMode === "online") {
@@ -1210,8 +1735,13 @@
       settings.level = selLevel;
       settings.side = selSide;
       settings.tc = selTc;
+      settings.variant = selVariant;
+      settings.analyze = selAnalyze;
       saveSettings();
-      startGame({ mode: selMode, level: selLevel, sideChoice: selSide, tc: selTc });
+      startGame({
+        mode: selMode, level: selLevel, sideChoice: selSide, tc: selTc,
+        variant: selVariant, analyze: selAnalyze,
+      });
     });
 
     $("btn-create-room").addEventListener("click", function () {
@@ -1220,6 +1750,8 @@
       settings.mode = "online";
       settings.side = selSide;
       settings.tc = selTc;
+      settings.variant = selVariant;
+      settings.analyze = selAnalyze;
       saveSettings();
       Net.createRoom(playerName, function (err, code) {
         btn.disabled = false;
@@ -1232,6 +1764,8 @@
         S.pendingOnline = {
           hostSide: selSide === "rand" ? (Math.random() < 0.5 ? "w" : "b") : selSide,
           tc: selTc,
+          variant: selVariant,
+          analyze: selAnalyze,
         };
         // seat ourselves before any guest connects
         Net.setHostSide(S.pendingOnline.hostSide);
@@ -1331,6 +1865,19 @@
     });
     $("btn-live").addEventListener("click", function () { setView(null); });
 
+    // --- floating rewind / step controls ---
+    $("rb-start").addEventListener("click", function () { setView(0); });
+    $("rb-prev").addEventListener("click", function () {
+      setView((S.viewPly == null ? game.history().length : S.viewPly) - 1);
+    });
+    $("rb-next").addEventListener("click", function () {
+      var cur = S.viewPly == null ? game.history().length : S.viewPly;
+      var next = cur + 1;
+      // stepping past the end returns to the live position
+      setView(next >= game.history().length ? null : next);
+    });
+    $("rb-end").addEventListener("click", function () { setView(null); });
+
     // --- game over ---
     $("btn-go-rematch").addEventListener("click", function () {
       closeModal("modal-gameover");
@@ -1349,6 +1896,10 @@
       closeModal("modal-gameover");
       setView(0);
       showTab("game");
+    });
+    $("btn-go-analyze").addEventListener("click", function () {
+      closeModal("modal-gameover");
+      startPostMatchAnalysis();
     });
 
     // --- networking events ---
@@ -1375,9 +1926,14 @@
           }
           var hostSide = S.pendingOnline.hostSide;
           var tc = S.pendingOnline.tc;
+          var variant = S.pendingOnline.variant;
+          var analyze = S.pendingOnline.analyze;
           S.pendingOnline = null;
           closeModal("modal-room");
-          startGame({ mode: "online", tc: tc, hostSide: hostSide, guestName: guestName });
+          startGame({
+            mode: "online", tc: tc, hostSide: hostSide, guestName: guestName,
+            variant: variant, analyze: analyze,
+          });
           toast(d.name + " joined the game");
         }
       } else if (S.started) {
@@ -1413,7 +1969,7 @@
       UI.setBoard(game.board);
       UI.setInteractive(myTurn());
     } else {
-      S.viewGame = new E.ChessGame(S.fens[ply]);
+      S.viewGame = new E.ChessGame(S.fens[ply], { variant: S.variant });
       UI.setBoard(S.viewGame.board);
       UI.setInteractive(false);
     }
@@ -1422,6 +1978,58 @@
     renderPlayers();
     refreshViewBar();
     refreshHighlights();
+    updateReplayBar();
+    updatePieceBadge();
+  }
+
+  /** Floating rewind / step controls over the board. */
+  function updateReplayBar() {
+    var bar = $("replay-bar");
+    var max = S.started ? game.history().length : 0;
+    var show = S.started && (S.reviewMode || S.viewPly != null || max > 0);
+    bar.hidden = !show;
+    if (!show) return;
+
+    var cur = S.viewPly == null ? max : S.viewPly;
+    $("rb-label").textContent = cur === 0 ? "Start" : Math.ceil(cur / 2) + (cur % 2 ? "." : "\u2026") + " " + moveName(cur);
+    $("rb-start").disabled = cur === 0;
+    $("rb-prev").disabled = cur === 0;
+    $("rb-next").disabled = cur >= max;
+    $("rb-end").disabled = cur >= max;
+  }
+
+  function moveName(ply) {
+    if (ply <= 0) return "";
+    var h = game.history();
+    return h[ply - 1] ? h[ply - 1].san : "";
+  }
+
+  /**
+   * Analysis badge pinned to the top-right corner of the piece that played
+   * the move currently under inspection.
+   */
+  function updatePieceBadge() {
+    var layer = $("badge-layer");
+    layer.innerHTML = "";
+    if (!S.analyze || !S.started) return;
+
+    var ply = S.viewPly != null ? S.viewPly : game.history().length;
+    if (ply <= 0) return;
+    var cls = S.marks[ply - 1];
+    if (!cls || !MI_GLYPH[cls]) return;
+
+    var m = game.history()[ply - 1];
+    if (!m) return;
+    // the piece that performed the move now sits on m.to
+    var sq = m.to;
+    var el = document.createElement("span");
+    el.className = "piece-badge mi mi-" + cls;
+    el.textContent = MI_GLYPH[cls];
+    el.title = MI_TITLE[cls] || cls;
+    // pin to the top-right corner of the destination square
+    el.style.left = ((sq & 7) + 1) * 12.5 + "%";
+    el.style.top = Math.floor(sq / 8) * 12.5 + "%";
+    layer.appendChild(el);
   }
 
   function joinFromInput() {
@@ -1497,10 +2105,15 @@
   function init() {
     applySettings();
 
+    if (Analyzer) {
+      Analyzer.configure({ onEval: onAnalyzerEval, onMark: onAnalyzerMark });
+    }
+
     UI.init($("board"), {
       canMove: canMove,
       getTargets: getTargets,
       onMove: onMove,
+      onDeselect: onDeselectDrop,
       getBoard: function () { return S.viewGame ? S.viewGame.board : game.board; },
       hints: settings.hints,
     });
@@ -1523,10 +2136,19 @@
     renderAll();
     renderPlayers();
 
-    // deep link: index.html?join=CODE
+    // deep links:
+    //   ?join=CODE            — online room invite
+    //   ?mode=ai&tc=3+2       — lobby quick-play buttons
+    //   ?mode=online          — lobby "Play Online"
+    //   ?review=<id>|last     — open an archived match for analysis
     var params = new URLSearchParams(location.search);
     var joinCode = params.get("join");
-    if (joinCode) {
+    var reviewId = params.get("review");
+    var mode = params.get("mode");
+
+    if (reviewId) {
+      openReview(reviewId);
+    } else if (joinCode) {
       settings.mode = "online";
       saveSettings();
       openNewGame();
@@ -1534,6 +2156,23 @@
       updateNewGameUI();
       $("join-code").value = joinCode.toUpperCase();
       setTimeout(function () { $("btn-join-room").focus(); }, 150);
+    } else if (mode === "ai" || mode === "local" || mode === "online") {
+      var tc = params.get("tc");
+      if (mode === "online") {
+        settings.mode = "online";
+        saveSettings();
+        openNewGame();
+        selMode = "online";
+        updateNewGameUI();
+      } else {
+        startGame({
+          mode: mode,
+          level: settings.level,
+          sideChoice: mode === "ai" ? settings.side : undefined,
+          tc: tc || settings.tc || "10+0",
+        });
+        toast(mode === "ai" ? "Computer game \u2014 good luck" : "Local game started");
+      }
     } else {
       setTimeout(openNewGame, 350);
     }
