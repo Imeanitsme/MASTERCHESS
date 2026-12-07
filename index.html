@@ -29,11 +29,8 @@
       <span class="logo-mark">♞</span><span class="logo-text">Chess</span>
     </a>
 
-    <nav class="lobby-nav" id="lobby-nav">
-      <button class="lnav on" data-tab="play">Play</button>
-      <button class="lnav" data-tab="puzzles">Puzzles</button>
-      <button class="lnav" data-tab="learn">Learn</button>
-      <button class="lnav" data-tab="watch">Watch</button>
+    <nav class="lobby-nav" id="lobby-nav" aria-label="Sections" hidden>
+      <button class="lnav" id="nav-events">Events</button>
     </nav>
 
     <div class="topbar-spacer"></div>
@@ -93,7 +90,6 @@
           <p class="stage-sub" id="stage-sub">Grandmasters blitzing it out — round 4 in progress.</p>
           <div class="stage-actions">
             <button class="btn primary" id="stage-cta">Watch live</button>
-            <button class="btn ghost" id="stage-cta2">Details</button>
           </div>
         </div>
       </div>
@@ -179,6 +175,25 @@
       <div class="btn-row">
         <button class="btn primary" id="settings-done">Done</button>
       </div>
+    </section>
+  </div>
+
+  <!-- ============================================== events ============= -->
+  <div class="sheet-overlay" id="events-overlay" hidden>
+    <section class="sheet" id="events-sheet" role="dialog" aria-label="Events">
+      <button class="modal-close" id="events-close">✕</button>
+      <h2>Events</h2>
+
+      <div class="events-grid" id="events-grid"></div>
+
+      <div class="ev-detail" id="ev-detail" hidden>
+        <button class="btn ghost" id="ev-back">← All events</button>
+        <img id="ev-img" alt="" />
+        <h3 id="ev-title"></h3>
+        <div class="ev-text" id="ev-text"></div>
+      </div>
+
+      <p class="hint" id="events-empty" hidden>No events posted yet — check back soon.</p>
     </section>
   </div>
 

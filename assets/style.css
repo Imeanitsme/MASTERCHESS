@@ -1039,6 +1039,20 @@ html[data-theme="light"] .clock.active.low {
   font-size: 14.5px;
 }
 
+/* house rating rules — what the game was worth */
+.go-rating {
+  display: inline-block;
+  margin: 4px 0 12px;
+  padding: 6px 15px;
+  border-radius: 999px;
+  background: rgba(118, 150, 86, 0.16);
+  border: 1px solid rgba(118, 150, 86, 0.5);
+  color: var(--green, #769656);
+  font-size: 14px;
+  font-weight: 800;
+}
+.go-rating[hidden] { display: none; }
+
 /* room modal */
 
 .room-code {

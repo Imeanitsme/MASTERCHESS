@@ -1258,12 +1258,73 @@
     }
   }
 
+  /* ======================================================= rating ====== */
+
+  /**
+   * Achievement bonuses for a win (house rules, added to the base +10):
+   *   +5 checkmate — you delivered the mate yourself
+   *   +5 clean sheet — your opponent captured none of your material
+   *   +3 quick strike — decided within 20 moves (40 plies)
+   */
+  function winBonus() {
+    var b = 0;
+    if (S.reason === "checkmate") b += 5;
+    var hist = game.history();
+    var w = winnerOf(S.result);
+    var lostNothing = true;
+    for (var i = 0; i < hist.length; i++) {
+      if (hist[i].captured && hist[i].color !== w) { lostNothing = false; break; }
+    }
+    if (lostNothing) b += 5;
+    if (hist.length > 0 && hist.length <= 40) b += 3;
+    return b;
+  }
+
+  /** The opponent's rating for this match, or null when unrated. */
+  function opponentRating() {
+    if (!global.Profile) return null;
+    if (S.mode === "ai") return Profile.opponentForLevel(S.level);
+    if (S.mode === "online") return S.oppRating != null ? S.oppRating : null;
+    return null; // hot-seat has one player — unrated
+  }
+
+  /** Apply the house rating rules; result is kept on S.rating. */
+  function rateGame() {
+    S.rating = null;
+    if (!global.Profile || !S.started) return null;
+    if (S.mySide == null) return null; // spectators stay unrated
+    var pool = Profile.poolForTc(S.tc);
+    if (!pool) return null;
+    var opp = opponentRating();
+    if (opp == null) return null;
+    var score = S.result === "1/2-1/2" ? 0.5 : winnerOf(S.result) === S.mySide ? 1 : 0;
+    var bonus = score === 1 ? winBonus() : 0;
+    var r = Profile.recordResult(pool, score, opp, bonus);
+    r.pool = pool;
+    S.rating = r;
+    return r;
+  }
+
   function showGameOver() {
     if (!S.over) return;
     var w = winnerOf(S.result);
     $("go-icon").textContent = !w ? "\u00BD" : w === "w" ? "\u2654" : "\u265A";
     $("go-title").textContent = !w ? "Draw" : nameOf(w) + " wins";
     $("go-sub").textContent = reasonLabel();
+
+    // house rating rules — show exactly what the game was worth
+    var rt = $("go-rating");
+    if (rt) {
+      if (S.rating) {
+        var cap = S.rating.pool.charAt(0).toUpperCase() + S.rating.pool.slice(1);
+        rt.hidden = false;
+        rt.textContent = cap + " " + S.rating.before + " \u2192 " + S.rating.rating +
+          "  (" + (S.rating.delta >= 0 ? "+" : "") + S.rating.delta +
+          (S.rating.bonus ? ", +" + S.rating.bonus + " bonus" : "") + ")";
+      } else {
+        rt.hidden = true;
+      }
+    }
 
     // no point re-running analysis that already exists
     var analyzeBtn = $("btn-go-analyze");
@@ -1301,6 +1362,7 @@
 
     addChat(resultHeadline() + " \u2014 " + reasonLabel(), null, true);
 
+    rateGame(); // house Elo rules — before saveMatch so the record keeps it
     saveMatch();
 
     if (settings.sound) {
@@ -1344,6 +1406,7 @@
       loser: S.loser,
       names: names,
       mySide: S.mySide,
+      rating: S.rating || null,
       startFen: S.startFen,
       sans: game.history().map(function (m) { return m.san; }),
       marks: S.marks.slice(),
@@ -1986,6 +2049,7 @@
       settings.variant = selVariant;
       settings.analyze = selAnalyze;
       saveSettings();
+      if (global.Profile) Net.setRatings(Profile.get().ratings);
       Net.createRoom(playerName, function (err, code) {
         btn.disabled = false;
         if (err) {
@@ -2152,6 +2216,7 @@
       Sound.notify();
 
       if (d.side === "spec") return;
+      if (d.rating) S.oppRating = d.rating; // guest's ratings (for the Elo rules)
 
       if (!S.started && S.pendingOnline) {
         if (Net.playerCount() >= 2) {
@@ -2398,6 +2463,7 @@
     openModal("modal-reconnect");
     closeModal("modal-new");
 
+    if (global.Profile) Net.setRatings(Profile.get().ratings);
     Net.joinRoom(code, playerName, function (err, welcome) {
       if (err) {
         closeModal("modal-reconnect");
@@ -2411,6 +2477,7 @@
       }
       S.myName = welcome.you;
       if (welcome.side === "w" || welcome.side === "b") S.mySide = welcome.side;
+      S.oppRating = welcome.rating || null; // host's ratings (for the Elo rules)
       closeModal("modal-reconnect");
       closeModal("modal-new");
       $("tab-chat").hidden = false;

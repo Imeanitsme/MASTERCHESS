@@ -14,22 +14,32 @@ The landing page is a Chess.com-style lobby:
 
 - **Reverse-tilted control rail** with a chessboard-grid watermark and a green
   seam, plus a **floating nav stack anchored to the lower-left edge** of the
-  window — Play Online, Play Computer, Puzzles, Tournaments, Lessons, Analyze
-  Board, Settings. Buttons slide out from behind the divider on load and float
-  on hover. Puzzles / Tournaments / Lessons are styled but marked *Coming soon*.
-- **Top bar** — brand logo, section tabs (Play, Puzzles, Learn, Watch), and a
-  HUD with the player card, Blitz/Rapid rating chips, membership crown and a
-  live online-friends counter.
-- **Dynamic preview stage** — a featured live match or Puzzle of the Day that
-  swaps to game-mode previews, painted with the player's chosen board asset and
-  **real piece sprites** (not font glyphs).
+  window — Play Online, Play Computer, Analyze Board, Piece Workshop, Custom
+  Match, My Matches, Settings. Buttons slide out from behind the divider on
+  load and float on hover. (The dead *Puzzles / Tournaments / Lessons* tabs
+  and their *Coming soon* entries are gone.)
+- **Top bar** — brand logo, an **Events** button (visible only when events
+  are posted) and a HUD with the player card, Blitz/Rapid rating chips,
+  membership crown and a live online-friends counter.
+- **Events** — drop files into `Events/`: every `<name>.PNG` pairs with a
+  `<name>.txt` beside it (same basename, any names). The lobby lists the
+  folder, shows image cards with the prettified title, and opens the text
+  file as the description. No manifest — `tools/serve.mjs` returns a JSON
+  directory listing, and the section hides itself when the folder is empty.
+- **Dynamic preview stage** — a featured live match or game-mode preview
+  that swaps as you hover the rail, painted with the player's chosen board
+  asset and **real piece sprites** (not font glyphs).
 - **Friends dock** — bottom-right widget with online status and challenge
   requests.
 - **Profile sheet** — username, ratings, VIP badge and the **match history
-  archive**: every game is saved with its moves, classifications and evals, and
-  can be re-opened for analysis or deleted to free space.
+  archive**: every game is saved with its moves, classifications and evals,
+  and can be re-opened for analysis or deleted to free space.
 - **Settings sheet** — board/piece grids plus all switches (theme, sound,
   animation, coordinates, hints, real-time analysis).
+- **Mobile** — the tilted rail is desktop-only decoration (on phones it
+  only left a stray fragment under the header, now removed), the preview
+  board keeps its tilt, and board / type / nav sizes scale fluidly with the
+  viewport at the 940px and 560px breakpoints.
 
 ### Rules engine
 
@@ -39,7 +49,7 @@ The landing page is a Chess.com-style lobby:
   against published perft counts (Kiwipete, CPW/TalkChess positions) with
   `tests/rules.test.mjs` — **331 checks, all passing**.
 - **8 variants** (`assets/chess.js`), covered by `tests/variants.test.mjs` —
-  **181 checks, all passing**:
+  **182 checks, all passing**:
 
   | Variant | Twist |
   | --- | --- |
@@ -100,6 +110,32 @@ The landing page is a Chess.com-style lobby:
   broadcasts full game state, so extra connections can watch as spectators.
   Share the invite link (`?join=CODE`) or the room code. Chat, draw offers,
   resign, takeback, rematch (colours swap) and variant sync are supported.
+
+### Ratings
+
+Every finished **computer** or **online** game updates a per-pool rating
+(bullet / blitz / rapid — the pool follows the time control) using the house
+averaging rules:
+
+| Result | Opponent | Change |
+| --- | --- | --- |
+| Win | lower-rated | flat **+10** (no averaging) |
+| Win | higher-rated | **average** of both, then **+10** |
+| Loss | higher-rated | flat **−10** |
+| Loss | lower-rated | **average** of both, then **−10** |
+| Draw | either | **average** |
+
+- Wins also earn **achievement bonuses**: **+5** delivered checkmate, **+5**
+  clean sheet (your opponent captured none of your material), **+3** quick
+  strike (decided within 20 moves).
+- The computer carries fixed ratings per level (880 → 2140); online
+  opponents exchange their rating map over the PeerJS handshake; local
+  hot-seat, spectators and unlimited clocks are unrated. Ratings never drop
+  below 100.
+- The game-over dialog shows the exact change
+  (`Bullet 1420 → 1410 (-10)`), and the result is stored with the match
+  record. Rules live in `Profile.computeRating()` /
+  `tests/profile.test.mjs`.
 
 ### Interface
 
@@ -206,15 +242,16 @@ pieces/               40 piece sets × 12 pieces
 vendor/stockfish/     Stockfish 19 Lite (WASM) + license
 docs/                 design notes (custom pieces spec, block engine reference)
 tools/
-  serve.mjs           static server
+  serve.mjs           static server (+ JSON directory listings)
   fetch-assets.mjs    one-off downloader for boards/pieces
   default-config.json readable names for the theme catalog
 tests/
   rules.test.mjs      FIDE rules suite (331 checks)
   variants.test.mjs   variant suite (182 checks)
-  pieces.test.mjs     custom piece suite (74 checks)
-  custom.test.mjs     block/trigger engine suite (75 checks)
+  pieces.test.mjs     custom piece suite (93 checks)
+  custom.test.mjs     block/trigger engine suite (113 checks)
   bundle.test.mjs     P2P bundle manifest suite (34 checks)
+  profile.test.mjs    house rating rules (30 checks)
 ```
 
 ## Credits

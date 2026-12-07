@@ -39,6 +39,18 @@
     try { global.localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) {}
   }
 
+  // module-level helpers so the API never depends on `this`
+  var AI_RATINGS = [880, 1060, 1240, 1420, 1600, 1780, 1960, 2140];
+
+  function computeRating(before, opp, score, bonus) {
+    var avg = Math.round((before + opp) / 2);
+    var next;
+    if (score === 1) next = (opp < before ? before : avg) + 10 + (bonus || 0);
+    else if (score === 0) next = (opp > before ? before : avg) - 10;
+    else next = avg;
+    return Math.max(100, Math.round(next));
+  }
+
   var Profile = {
     get: read,
 
@@ -59,22 +71,50 @@
     },
 
     /**
-     * Standard Elo update after one rated game.
+     * House rating rules — averaging system:
+     *   win  vs a LOWER-rated opponent → flat +10 (no averaging)
+     *   win  vs a HIGHER-rated opponent→ average of both, then +10
+     *   loss vs a HIGHER-rated opponent→ flat −10
+     *   loss vs a LOWER-rated opponent → average of both, then −10
+     *   draw                            → average of both
+     * Wins may add `bonus` points for achievement conditions (computed by
+     * the game controller: checkmate, clean sheet, quick strike).
+     *
+     * @param {number} before the player's current rating
+     * @param {number} opp the opponent's rating
+     * @param {number} score 1 = win, 0.5 = draw, 0 = loss
+     * @param {number} [bonus] extra points added on top of a win
+     * @returns {number} the new rating (never below 100)
+     */
+    computeRating: function (before, opp, score, bonus) {
+      return computeRating(before, opp, score, bonus);
+    },
+
+    /**
+     * Apply one rated result to a pool.
      * @param {"blitz"|"rapid"|"bullet"} pool
      * @param {number} score 1 = win, 0.5 = draw, 0 = loss
      * @param {number} opponentRating
-     * @returns {{rating:number, delta:number}}
+     * @param {number} [bonus] achievement bonus (wins only)
+     * @returns {{rating:number, delta:number, before:number, bonus:number}}
      */
-    recordResult: function (pool, score, opponentRating) {
+    recordResult: function (pool, score, opponentRating, bonus) {
       var p = read();
       var before = p.ratings[pool] != null ? p.ratings[pool] : 1500;
       var opp = opponentRating != null ? opponentRating : before;
-      var expected = 1 / (1 + Math.pow(10, (opp - before) / 400));
-      var delta = Math.round(32 * (score - expected));
-      if (before + delta < 100) delta = 100 - before;
-      p.ratings[pool] = before + delta;
+      var after = computeRating(before, opp, score, bonus);
+      var delta = after - before;
+      p.ratings[pool] = after;
       write(p);
-      return { rating: p.ratings[pool], delta: delta };
+      return { rating: after, delta: delta, before: before, bonus: bonus || 0 };
+    },
+
+    /** The computer's rating for each difficulty level (1..8). */
+    AI_RATINGS: [880, 1060, 1240, 1420, 1600, 1780, 1960, 2140],
+
+    opponentForLevel: function (level) {
+      var i = Math.max(1, Math.min(8, Number(level) || 1)) - 1;
+      return AI_RATINGS[i];
     },
 
     isVip: function () {
@@ -89,14 +129,14 @@
       return read().friends.filter(function (f) { return f.status !== "offline"; }).length;
     },
 
-    /** Map a time control onto the rated pool it updates. */
+    /** Map a time control onto the rated pool it updates (UI labels). */
     poolForTc: function (tc) {
       if (!tc || tc === "inf") return null;
       var base = parseInt(String(tc).split("+")[0], 10);
       if (isNaN(base)) return null;
-      if (base <= 3) return "bullet";
-      if (base <= 10) return "blitz";
-      return "rapid";
+      if (base <= 2) return "bullet";  // 1|0
+      if (base <= 9) return "blitz";   // 3|2, 5|0
+      return "rapid";                  // 10|0, 15|10, 30|0
     },
   };
 

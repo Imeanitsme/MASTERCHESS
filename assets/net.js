@@ -25,6 +25,7 @@
   var isHost = false;
   var roomCode = null;
   var myName = "";
+  var myRatings = null;         // ratings map shared in hello/welcome (Elo rules)
   var hostConn = null;          // guest: the connection to the host
   var conns = [];               // host: all open connections
   var sideByName = {};          // host: name -> "w" | "b" | "spec" (session)
@@ -112,10 +113,11 @@
           side: side,
           you: name,
           hostName: myName,
+          rating: myRatings,
           state: stateProvider ? stateProvider() : null,
         });
 
-        emit("joined", { name: name, side: side, conn: conn });
+        emit("joined", { name: name, side: side, conn: conn, rating: msg.rating });
         return;
       }
 
@@ -206,7 +208,7 @@
       hostConn = conn;
 
       conn.on("open", function () {
-        conn.send({ type: "hello", name: myName });
+        conn.send({ type: "hello", name: myName, rating: myRatings });
       });
       conn.on("data", function (msg) {
         if (!msg || typeof msg.type !== "string") return;
@@ -231,7 +233,7 @@
         var conn = p.connect(PEER_PREFIX + roomCode.toLowerCase(), { reliable: true, serialization: "json" });
         hostConn = conn;
         conn.on("open", function () {
-          conn.send({ type: "hello", name: myName });
+          conn.send({ type: "hello", name: myName, rating: myRatings });
         });
         conn.on("data", function (msg) {
           if (msg && typeof msg.type === "string") emit("msg", { msg: msg, from: "host" });
@@ -266,6 +268,11 @@
 
     /** host: register the state snapshot provider used for welcome/state */
     setStateProvider: function (fn) { stateProvider = fn; },
+
+    /** ratings map included in hello/welcome so both sides can rate the game */
+    setRatings: function (r) {
+      myRatings = r && typeof r === "object" ? r : null;
+    },
 
     /** guest -> host */
     send: function (obj) {

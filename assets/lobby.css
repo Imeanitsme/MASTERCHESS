@@ -339,24 +339,67 @@ body.lobby-page {
 
 .rail-btn.primary:hover { background: var(--green-hi); }
 
-.rail-btn .soon {
-  margin-left: auto;
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.7px;
-  text-transform: uppercase;
-  color: var(--muted);
-  background: rgba(255, 255, 255, 0.07);
-  border-radius: 5px;
-  padding: 2px 6px;
+/* ----------------------------------------------------------- events --- */
+
+.events-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 14px;
+  max-height: 58vh;
+  overflow-y: auto;
+  padding: 2px;
 }
 
-.rail-btn[disabled] { cursor: not-allowed; }
-.rail-btn[disabled]:hover {
-  border-color: transparent;
-  transform: translateX(0) skewX(-2.4deg);
-  box-shadow: none;
-  background: rgba(18, 20, 23, 0.55);
+.ev-card {
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  border-radius: 12px;
+  padding: 8px 8px 10px;
+  cursor: pointer;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+.ev-card:hover { transform: translateY(-3px); border-color: var(--green); }
+.ev-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--panel);
+}
+.ev-card span {
+  display: block;
+  margin-top: 8px;
+  font-size: 13.5px;
+  font-weight: 800;
+}
+
+.ev-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ev-detail[hidden] { display: none; }
+.ev-detail .btn { align-self: flex-start; }
+.ev-detail img {
+  width: 100%;
+  max-height: 42vh;
+  object-fit: contain;
+  border-radius: 12px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+}
+.ev-detail h3 { margin: 0; font-size: 20px; }
+.ev-text {
+  white-space: pre-wrap;
+  color: var(--muted);
+  font-size: 14.5px;
+  line-height: 1.65;
+  max-height: 34vh;
+  overflow-y: auto;
 }
 
 /* ------------------------------------------------------------- stage ---- */
@@ -769,29 +812,21 @@ body.lobby-page {
 /* -------------------------------------------------------- responsive --- */
 
 @media (max-width: 940px) {
-  .lobby-top { flex-wrap: wrap; gap: 10px; padding: 10px 14px; }
+  .lobby-top {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 14px;
+    /* the rail's green seam lives on now that the rail is gone */
+    border-bottom: 2px solid rgba(118, 150, 86, 0.65);
+  }
   .lobby-nav { order: 3; width: 100%; overflow-x: auto; }
   .topbar-spacer { display: none; }
 
   .lobby-body { flex-direction: column; }
 
-  .rail {
-    width: 100%;
-    height: 12px; /* the rail is decorative now — just a seam under the header */
-    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3);
-  }
-
-  .rail-edge {
-    top: auto;
-    right: 0;
-    left: 0;
-    bottom: -2px;
-    width: auto;
-    height: 3px;
-    transform: none;
-    background: linear-gradient(90deg, transparent, var(--green) 15%, var(--green) 85%, transparent);
-  }
+  /* the tilted rail is desktop decoration — on mobile it only left a
+     stray fragment under the header, so it is gone entirely */
+  .rail { display: none; }
 
   /* the nav stack stays pinned to the lower-left corner, just tighter */
   .rail-menu {
@@ -813,7 +848,8 @@ body.lobby-page {
   }
   .stage-inner { flex-direction: column; text-align: center; gap: 26px; }
   .stage-actions { justify-content: center; }
-  .stage-board { --sq: clamp(26px, 3.6vw, 48px); transform: none; }
+  /* the preview board keeps its tilt — it is the lobby's tilted rectangle */
+  .stage-board { --sq: clamp(30px, 7vw, 52px); }
   .stage-title { font-size: clamp(24px, 3.6vw, 40px); }
   .stage-dots { display: none; }
 
@@ -824,4 +860,34 @@ body.lobby-page {
     bottom: 14px;
     width: min(300px, calc(100vw - 20px));
   }
+}
+
+/* ------------------------------------------------- small phones ------- */
+
+@media (max-width: 560px) {
+  .lobby-top { padding: 8px 12px; gap: 8px; }
+  .lobby-nav { justify-content: center; }
+
+  .stage {
+    padding: 18px 12px 46px;
+    padding-left: clamp(14px, 30vw, 200px);
+  }
+  .stage-inner { gap: 18px; }
+  /* everything scales with the viewport: board, type and the nav stack */
+  .stage-board { --sq: clamp(24px, 7.5vw, 40px); }
+  .stage-title { font-size: clamp(21px, 6.2vw, 30px); }
+  .stage-sub { font-size: 14px; margin-bottom: 16px; }
+  .stage-kicker { font-size: 10px; letter-spacing: 1.2px; padding: 3px 8px; }
+  .stage-actions .btn { padding: 10px 16px; font-size: 14px; }
+
+  .rail-menu { width: min(214px, calc(100vw - 20px)); gap: 7px; }
+  .rail-btn { padding: 10px 13px; font-size: 13px; gap: 9px; }
+  .rail-btn svg { width: 15px; height: 15px; }
+
+  .hud-ratings .rating-chip { padding: 3px 7px; font-size: 11.5px; }
+  .hud-friends { padding: 7px 10px; }
+
+  .events-grid { grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 10px; }
+  .sheet { padding: 20px 16px; }
+  .ev-text { font-size: 14px; }
 }

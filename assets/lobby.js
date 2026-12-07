@@ -43,7 +43,7 @@
   /* ======================================================== menu data === */
 
   // Every action: label, icon, href (or null when not yet built), the
-  // preview stage it swaps in on hover, and whether it is "coming soon".
+  // preview stage it swaps in on hover, and its optional action handler.
   var MENUS = {
     play: [
       { id: "blitz", label: "Play 3+2 Blitz", icon: "zap", href: "game.html?mode=ai&tc=3+2", primary: true },
@@ -53,26 +53,6 @@
       { id: "analyze", label: "Analyze Board", icon: "bar-chart-3", href: "game.html?review=last" },
       { id: "custom", label: "Piece Workshop", icon: "hammer", href: "construction.html" },
       { id: "draft", label: "Custom Match", icon: "swords", href: "draft.html" },
-      { id: "settings", label: "Settings", icon: "settings", action: "settings" },
-    ],
-    puzzles: [
-      { id: "daily", label: "Daily Puzzles", icon: "puzzle", soon: true, primary: true },
-      { id: "puzzle-run", label: "Puzzle Rush", icon: "flame", soon: true },
-      { id: "puzzle-battle", label: "Puzzle Battle", icon: "swords", soon: true },
-      { id: "themes", label: "Theme Trainer", icon: "palette", soon: true },
-      { id: "settings", label: "Settings", icon: "settings", action: "settings" },
-    ],
-    learn: [
-      { id: "lessons", label: "Lessons", icon: "graduation-cap", soon: true, primary: true },
-      { id: "drills", label: "Opening Drills", icon: "book-open", soon: true },
-      { id: "endgames", label: "Endgame Practice", icon: "target", soon: true },
-      { id: "analyze", label: "Analyze Board", icon: "bar-chart-3", href: "game.html?review=last" },
-      { id: "settings", label: "Settings", icon: "settings", action: "settings" },
-    ],
-    watch: [
-      { id: "live", label: "Live Events", icon: "radio", soon: true, primary: true },
-      { id: "gm", label: "GM Games", icon: "tv", soon: true },
-      { id: "tournaments", label: "Tournaments", icon: "trophy", soon: true },
       { id: "history", label: "My Matches", icon: "history", action: "history" },
       { id: "settings", label: "Settings", icon: "settings", action: "settings" },
     ],
@@ -86,7 +66,7 @@
       kicker: "LIVE EVENT",
       title: "Speed Chess Championship",
       sub: "Grandmasters blitzing it out — round 4 in progress, 1.2M watching.",
-      cta: "Watch live", cta2: "Standings",
+      cta: "Watch live",
       fen: "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 8",
       hi: ["c4", "f6"],
     },
@@ -94,7 +74,7 @@
       kicker: "PLAY NOW",
       title: "3 + 2 Blitz",
       sub: "Three minutes on the clock, two seconds added per move. Fast, sharp, unforgiving.",
-      cta: "Play Blitz", cta2: "How it works",
+      cta: "Play Blitz",
       fen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
       hi: ["e4", "e5"],
     },
@@ -102,7 +82,7 @@
       kicker: "PLAY NOW",
       title: "10 min Rapid",
       sub: "The classic online pool — enough time to think, not enough to drift.",
-      cta: "Play Rapid", cta2: "How it works",
+      cta: "Play Rapid",
       fen: "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
       hi: ["f3", "e5"],
     },
@@ -110,7 +90,7 @@
       kicker: "MULTIPLAYER",
       title: "Play Online",
       sub: "Create a room, share the link, and anyone can join — spectators welcome.",
-      cta: "Create room", cta2: "Join with code",
+      cta: "Create room",
       fen: "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
       hi: ["c4", "c6"],
     },
@@ -118,7 +98,7 @@
       kicker: "VS COMPUTER",
       title: "Play the Machine",
       sub: "Eight difficulty levels, from stumbling beginner to Stockfish-powered club crusher.",
-      cta: "Play computer", cta2: "Difficulty",
+      cta: "Play computer",
       fen: "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R w KQkq - 4 5",
       hi: ["d3", "c5"],
     },
@@ -126,41 +106,17 @@
       kicker: "TOOLS",
       title: "Analyze Board",
       sub: "Open any saved match with the eval bar, move classifications and full replay controls.",
-      cta: "Open analysis", cta2: "Match history",
+      cta: "Open analysis",
       fen: "r4rk1/pp3ppp/2n1b3/q3p3/2B1P3/2N1BN2/PP3PPP/2R2RK1 w - - 0 12",
       hi: ["c4", "b6"],
-    },
-    daily: {
-      kicker: "PUZZLE OF THE DAY",
-      title: "Find the quiet move",
-      sub: "Rated 1720 · 64% of players got it wrong on the first try.",
-      cta: "Solve puzzle", cta2: "Hint",
-      fen: "2r3k1/5ppp/p3p3/1p1qP3/3P4/1Q3N2/PP3PPP/2R3K1 w - - 0 1",
-      hi: ["b3", "d5"],
     },
     custom: {
       kicker: "PIECE WORKSHOP",
       title: "Piece Workshop",
       sub: "Design custom pieces on a timeline editor, price them by algorithm, then draft an army.",
-      cta: "Open workshop", cta2: "Read the spec",
+      cta: "Open workshop",
       fen: "8/8/8/3P4/4P3/8/8/8 w - - 0 1",
       hi: ["d5", "e4"],
-    },
-    tournaments: {
-      kicker: "COMING SOON",
-      title: "Tournaments",
-      sub: "Swiss and arena events with live pairings and a leaderboard.",
-      cta: "Notify me", cta2: "Format",
-      fen: "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 8",
-      hi: [],
-    },
-    lessons: {
-      kicker: "COMING SOON",
-      title: "Lessons",
-      sub: "Guided courses on openings, tactics and endgames, with practice after each chapter.",
-      cta: "Notify me", cta2: "Syllabus",
-      fen: "8/8/4k3/8/8/4KP2/8/8 w - - 0 1",
-      hi: ["f3", "e6"],
     },
   };
 
@@ -235,14 +191,13 @@
       $("stage-title").textContent = st.title;
       $("stage-sub").textContent = st.sub;
       $("stage-cta").textContent = st.cta;
-      $("stage-cta2").textContent = st.cta2;
       renderStageBoard(st);
       inner.classList.remove("swapping");
       markDots(key);
     }, 190);
   }
 
-  var STAGE_ORDER = ["live", "blitz", "rapid", "online", "computer", "analyze", "daily"];
+  var STAGE_ORDER = ["live", "blitz", "rapid", "online", "computer", "analyze"];
 
   function markDots(key) {
     var dots = $("stage-dots");
@@ -280,14 +235,6 @@
       span.textContent = item.label;
       b.appendChild(span);
 
-      if (item.soon) {
-        var soon = document.createElement("em");
-        soon.className = "soon";
-        soon.textContent = "Soon";
-        b.appendChild(soon);
-        b.disabled = true;
-      }
-
       // hovering a button previews what it does
       var stageKey = STAGES[item.id] ? item.id : null;
       if (stageKey) {
@@ -296,7 +243,6 @@
       }
 
       b.addEventListener("click", function () {
-        if (item.soon) { toast("Coming soon"); return; }
         if (item.action === "settings") { openSettings(); return; }
         if (item.action === "history") { openProfile(); return; }
         if (item.href) { global.location.href = item.href; }
@@ -383,9 +329,95 @@
 
   function closeProfile() { $("profile-overlay").hidden = true; }
 
-  /** "Read the spec" CTA on the Piece Workshop preview. */
-  function openSpec() {
-    global.open("docs/custom-pieces-spec.md", "_blank");
+  /* ======================================================== events ==== */
+
+  // Events live in /Events as files the user drops in: every <name>.PNG
+  // pairs with a <name>.txt beside it (same basename). The static server
+  // lists the directory as JSON, so no manifest is needed.
+  var events = [];
+
+  function prettify(base) {
+    return base
+      .replace(/[-_]+/g, " ")
+      .replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); });
+  }
+
+  function loadEvents() {
+    if (!global.fetch) return;
+    fetch("Events/")
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (names) {
+        if (!Array.isArray(names)) names = [];
+        var txts = {};
+        names.forEach(function (n) {
+          if (/\.txt$/i.test(n)) txts[n.replace(/\.txt$/i, "").toLowerCase()] = n;
+        });
+        events = names
+          .filter(function (n) { return /\.png$/i.test(n); })
+          .sort()
+          .map(function (n) {
+            var base = n.replace(/\.png$/i, "");
+            return {
+              title: prettify(base),
+              img: "Events/" + n,
+              txt: txts[base.toLowerCase()] ? "Events/" + txts[base.toLowerCase()] : null,
+            };
+          });
+        $("lobby-nav").hidden = events.length === 0; // nothing posted → no button
+        renderEvents();
+      })
+      .catch(function () { $("lobby-nav").hidden = true; });
+  }
+
+  function renderEvents() {
+    var grid = $("events-grid");
+    grid.innerHTML = "";
+    events.forEach(function (ev) {
+      var card = document.createElement("button");
+      card.className = "ev-card";
+      card.type = "button";
+      var img = document.createElement("img");
+      img.src = ev.img;
+      img.alt = ev.title;
+      img.loading = "lazy";
+      var cap = document.createElement("span");
+      cap.textContent = ev.title;
+      card.appendChild(img);
+      card.appendChild(cap);
+      card.addEventListener("click", function () { openEvent(ev); });
+      grid.appendChild(card);
+    });
+  }
+
+  function openEvents() {
+    $("events-overlay").hidden = false;
+    $("ev-detail").hidden = true;
+    $("events-grid").hidden = false;
+    $("events-empty").hidden = events.length > 0;
+  }
+
+  function closeEvents() { $("events-overlay").hidden = true; }
+
+  function backToEvents() {
+    $("ev-detail").hidden = true;
+    $("events-grid").hidden = false;
+    $("events-empty").hidden = events.length > 0;
+  }
+
+  function openEvent(ev) {
+    $("events-grid").hidden = true;
+    $("events-empty").hidden = true;
+    $("ev-detail").hidden = false;
+    $("ev-img").src = ev.img;
+    $("ev-img").alt = ev.title;
+    $("ev-title").textContent = ev.title;
+    var t = $("ev-text");
+    t.textContent = "Loading\u2026";
+    if (!ev.txt) { t.textContent = "No description posted for this event."; return; }
+    fetch(ev.txt)
+      .then(function (r) { return r.ok ? r.text() : ""; })
+      .then(function (txt) { t.textContent = txt || "No description posted for this event."; })
+      .catch(function () { t.textContent = "Couldn't load the description."; });
   }
 
   function variantLabel(v) {
@@ -586,18 +618,6 @@
   /* ============================================================ wire ==== */
 
   function wire() {
-    // nav tabs
-    qsa(".lnav").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        qsa(".lnav").forEach(function (x) { x.classList.remove("on"); });
-        btn.classList.add("on");
-        var tab = btn.dataset.tab;
-        renderRail(tab);
-        setStage(tab === "play" ? "live" : tab === "puzzles" ? "daily"
-          : tab === "learn" ? "lessons" : "tournaments");
-      });
-    });
-
     // HUD dropdown
     $("hud-profile").addEventListener("click", function (e) {
       e.stopPropagation();
@@ -690,16 +710,19 @@
       if (!map[currentStage]) { toast("Coming soon"); return; }
       global.location.href = map[currentStage];
     });
-    $("stage-cta2").addEventListener("click", function () {
-      if (currentStage === "analyze") { openProfile(); return; }
-      if (currentStage === "custom") { openSpec(); return; }
-      toast("Coming soon");
+    // Events (files dropped into /Events as name.PNG + name.txt)
+    $("nav-events").addEventListener("click", openEvents);
+    $("events-close").addEventListener("click", closeEvents);
+    $("ev-back").addEventListener("click", backToEvents);
+    $("events-overlay").addEventListener("click", function (e) {
+      if (e.target === $("events-overlay")) closeEvents();
     });
 
     // keyboard: Esc closes any sheet
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
-      if (!$("profile-overlay").hidden) closeProfile();
+      if (!$("events-overlay").hidden) closeEvents();
+      else if (!$("profile-overlay").hidden) closeProfile();
       else if (!$("settings-overlay").hidden) closeSettings();
       else if (!$("hud-menu").hidden) $("hud-menu").hidden = true;
       else if (!$("friends-dock").hidden) $("friends-dock").hidden = true;
@@ -725,20 +748,9 @@
       paintHud();
     }
 
-    // ?joined=1 flash, ?tab=watch deep-select
-    var params = new URLSearchParams(global.location.search);
-    var tab = params.get("tab");
-    if (tab) {
-      var btn = qs('.lnav[data-tab="' + tab + '"]');
-      if (btn) btn.click();
-    }
-
     if (global.lucide) global.lucide.createIcons();
 
-    // pin the rail on touch devices (no hover)
-    if (global.matchMedia && global.matchMedia("(hover: none)").matches) {
-      $("rail").classList.add("pinned");
-    }
+    loadEvents(); // discover Events/*.PNG dropped in by the user
   }
 
   if (document.readyState === "loading") {
