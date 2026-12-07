@@ -536,8 +536,13 @@
    * ON_TURN_END (side that just moved) / ON_TURN_START (side now to move).
    * Extra turns never call this — the turn did not end. Every effect is
    * recorded on the move's undo frame so _unmake reverses it.
+   *
+   * @returns {boolean} true when an ON_TURN_END `extra_turn` block granted
+   *   the mover another turn (the caller then keeps the turn and skips
+   *   ON_TURN_START — the turn never ended).
    */
   function runTurnTriggers(g, undo, ended, started) {
+    var granted = false;
     for (var sq = 0; sq < 64; sq++) {
       var letter = g.board[sq];
       if (!letter) continue;
@@ -551,9 +556,131 @@
       if (!undo.effects) undo.effects = [];
       var pseudo = { from: -1, to: -1, color: side, captured: null, flags: "" };
       for (var i = 0; i < blocks.length; i++) {
+        // EXTRA TURN as a Turn-end block: only the piece that just moved
+        // can keep the turn (same rule as the Move-script capability)
+        if (blocks[i].type === "extra_turn") {
+          var mvs = undo.move;
+          var mSq = mvs ? (String(mvs.flags).indexOf("R") >= 0 ? mvs.from : mvs.to) : -1;
+          if (side === ended && sq === mSq) granted = true;
+          continue;
+        }
         runEffectBlock(g, blocks[i], sq, pseudo, undo.effects);
       }
     }
+    return granted;
+  }
+
+  /**
+   * Trigger use of the AOE blocks: freeze every enemy standing next to `sq
+   * for `duration` plies (0 = permanent). The `frozen` tag is honoured by
+   * the move generator for every piece, standard or custom.
+   */
+  function freezeAdj(g, sq, color, p, move, effects) {
+    var dur = numParam(p.duration, 2, 0, 60);
+    var them = opposite(color);
+    for (var i = 0; i < RAY_8.length; i++) {
+      var r = (sq >> 3) + RAY_8[i][0], c = (sq & 7) + RAY_8[i][1];
+      if (r < 0 || r > 7 || c < 0 || c > 7) continue;
+      var t = r * 8 + c;
+      var occ = g.board[t];
+      if (!occ || colorOf(occ) !== them) continue;
+      // record the old tags so _unmake puts them back
+      var tracked = t === move.from || t === move.to;
+      if (!tracked) {
+        var seen = false;
+        for (var e = 0; e < effects.length; e++) {
+          if (effects[e].k === "tag" && effects[e].sq === t) { seen = true; break; }
+        }
+        if (!seen) {
+          effects.push({ k: "tag", sq: t, prev: g.tags[t] ? Object.assign({}, g.tags[t]) : null });
+        }
+      }
+      setTag(g, t, "frozen", dur);
+    }
+  }
+
+  /**
+   * Trigger use of the Ranged blocks: strike from `sq` along the eight
+   * rays, capturing the first enemy on each line — exactly the Move-script
+   * targeting rule. Royalty is never harmed by a trigger.
+   */
+  function strikeRays(g, sq, color, effects) {
+    var them = opposite(color);
+    for (var d = 0; d < RAY_8.length; d++) {
+      var r = (sq >> 3) + RAY_8[d][0], c = (sq & 7) + RAY_8[d][1];
+      while (r >= 0 && r <= 7 && c >= 0 && c <= 7) {
+        var t = r * 8 + c;
+        var occ = g.board[t];
+        if (occ) {
+          if (colorOf(occ) === them && !isRoyalty(g, occ)) {
+            effects.push({ k: "xf", sq: t, prev: occ }); // board restore = undo
+            g.board[t] = null;
+          }
+          break; // any piece ends the line of fire
+        }
+        r += RAY_8[d][0];
+        c += RAY_8[d][1];
+      }
+    }
+  }
+
+  /** Kings (and royalty-flagged custom pieces) survive trigger effects. */
+  function isRoyalty(g, letter) {
+    var ty = String(letter).toUpperCase();
+    if (ty === "K") return true;
+    var def = g.customByType && g.customByType[ty];
+    return !!(def && def.royalty);
+  }
+
+  /**
+   * Trigger use of Displace: shove the piece `range` squares along
+   * `direction` aside to a clear square (or the `land` coordinate).
+   * Royalty is never shoved.
+   */
+  function shoveAside(g, sq, color, p, effects) {
+    if (!Array.isArray(p.direction) || p.direction.length < 2) return;
+    var dr = p.direction[1], dc = p.direction[0];
+    if (color === BLACK) dr = -dr; // mirror so "forward" means the same
+    var dist = numParam(p.distance, 1, 1, 7);
+    var range = numParam(p.range, 1, 1, 7);
+    var r0 = sq >> 3, c0 = sq & 7;
+    for (var k = 1; k < range; k++) { // the gap must be clear
+      if (g.board[(r0 + dr * k) * 8 + (c0 + dc * k)]) return;
+    }
+    var tr = r0 + dr * range, tc = c0 + dc * range;
+    if (tr < 0 || tr > 7 || tc < 0 || tc > 7) return;
+    var targetSq = tr * 8 + tc;
+    var occ = g.board[targetSq];
+    if (!occ || isRoyalty(g, occ)) return;
+
+    var land = -1;
+    if (typeof p.land === "string" && p.land.trim()) {
+      var wanted = resolveCoords(g, p.land, targetSq, color, true);
+      land = wanted.length ? wanted[0] : -1;
+    } else {
+      for (var j = 1; j <= dist; j++) {
+        var lr = tr + dr * j, lc = tc + dc * j;
+        if (lr < 0 || lr > 7 || lc < 0 || lc > 7) return; // no room
+        land = lr * 8 + lc;
+        if (g.board[land]) return;
+      }
+    }
+    if (land < 0 || land === targetSq) return;
+    effects.push({
+      k: "mv", from: targetSq, to: land,
+      prevFrom: occ, prevTo: g.board[land],
+      tagsFrom: g.tags[targetSq], tagsTo: g.tags[land],
+      cmFrom: g.cmoved[targetSq], cmTo: g.cmoved[land],
+      ckFrom: g.clock[targetSq], ckTo: g.clock[land],
+    });
+    g.board[land] = occ;
+    g.tags[land] = g.tags[targetSq];
+    g.cmoved[land] = g.cmoved[targetSq];
+    g.clock[land] = g.clock[targetSq];
+    g.board[targetSq] = null;
+    g.tags[targetSq] = null;
+    g.cmoved[targetSq] = false;
+    g.clock[targetSq] = 0;
   }
 
   function runEffectBlock(g, block, sq, move, effects) {
@@ -634,6 +761,24 @@
       }
       return;
     }
+
+    // ---- combat blocks placed in an event script -------------------------
+    // They apply their Move-script behaviour from the acting square at the
+    // moment the event fires (spec: actions sorted into their tabs).
+    if (block.type === "aoe" || block.type === "ranged_aoe") {
+      freezeAdj(g, sq, move.color, p, move, effects);
+      if (block.type === "ranged_aoe") strikeRays(g, sq, move.color, effects);
+      return;
+    }
+    if (block.type === "ranged") {
+      strikeRays(g, sq, move.color, effects);
+      return;
+    }
+    if (block.type === "displace") {
+      shoveAside(g, sq, move.color, p, effects);
+      return;
+    }
+    // extra_turn is consumed by runTurnTriggers — it grants the turn itself
   }
 
   /** Starting FEN for a variant (chess960 gets a random position). */
@@ -1417,13 +1562,15 @@
     }
 
     // Extra turn: the same side moves again (turn and clocks stay put).
-    this.turn = flagsX ? us : opposite(us);
-
-    // ON_TURN_END (mover's side) / ON_TURN_START (side now to move) —
-    // undoable like every other effect: recorded on this move's undo frame.
-    // An extra turn (flagsX) skips them: the turn never ended.
+    // ON_TURN_END runs first — a Turn-end `extra_turn` block keeps the turn,
+    // in which case ON_TURN_START never fires (the turn never ended).
+    var again = false;
     if (withEffects && this.customs.length && !isDrop && !flagsX) {
-      runTurnTriggers(this, undo, us, this.turn);
+      again = runTurnTriggers(this, undo, us, null);
+    }
+    this.turn = (flagsX || again) ? us : opposite(us);
+    if (withEffects && this.customs.length && !isDrop && !flagsX && !again) {
+      runTurnTriggers(this, undo, null, this.turn);
     }
 
     this._countCheck(move);
@@ -1480,6 +1627,27 @@
         this.pm[undo.capturedSquare] = undo.pmCap;
       }
     }
+    // reverse secondary effects (newest first) before the snapshot restores,
+    // so a transform/spawn/shove on a move square is overwritten correctly
+    if (undo.effects) {
+      for (var ei = undo.effects.length - 1; ei >= 0; ei--) {
+        var eff = undo.effects[ei];
+        if (eff.k === "tag") this.tags[eff.sq] = eff.prev;
+        else if (eff.k === "xf") this.board[eff.sq] = eff.prev;
+        else if (eff.k === "sp") this.board[eff.sq] = null;
+        else if (eff.k === "mv") {
+          this.board[eff.from] = eff.prevFrom;
+          this.board[eff.to] = eff.prevTo;
+          this.tags[eff.from] = eff.tagsFrom;
+          this.tags[eff.to] = eff.tagsTo;
+          this.cmoved[eff.from] = eff.cmFrom;
+          this.cmoved[eff.to] = eff.cmTo;
+          this.clock[eff.from] = eff.ckFrom;
+          this.clock[eff.to] = eff.ckTo;
+        }
+      }
+    }
+
     if (undo.cmFrom !== null) {
       this.cmoved[from] = undo.cmFrom;
       this.cmoved[to] = undo.cmTo;
@@ -1493,17 +1661,6 @@
         this.tags[move.push.sq] = undo.tagsLand;
         this.cmoved[move.push.sq] = undo.cmLand;
         this.clock[move.push.sq] = undo.ckLand;
-      }
-    }
-
-    // reverse secondary effects (newest first) before the board is restored,
-    // so a transform/spawn on a move square is overwritten correctly below
-    if (undo.effects) {
-      for (var ei = undo.effects.length - 1; ei >= 0; ei--) {
-        var eff = undo.effects[ei];
-        if (eff.k === "tag") this.tags[eff.sq] = eff.prev;
-        else if (eff.k === "xf") this.board[eff.sq] = eff.prev;
-        else if (eff.k === "sp") this.board[eff.sq] = null;
       }
     }
 

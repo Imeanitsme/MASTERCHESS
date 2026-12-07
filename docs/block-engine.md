@@ -127,6 +127,46 @@ A custom piece is one JSON object. Everything not listed here is stripped by
 
 ## 2. Block reference
 
+### 2.0 Where each block belongs (tab routing)
+
+Every action belongs to the script(s) where it can actually fire. The
+editor's palette only offers the blocks for the open script, and drops into
+the wrong script are refused.
+
+| Block | Move | On move | Capture | Turn start | Turn end | Destroyed |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| `step_*`, `slide_*`, `knight`, `vector`, `jump`, `teleport` | ✓ | | | | | |
+| `ranged` | ✓ | | ✓ | | | ✓ |
+| `aoe` | ✓ | | ✓ | ✓ | ✓ | ✓ |
+| `ranged_aoe` | ✓ | | ✓ | | | ✓ |
+| `displace` | ✓ | | ✓ | | | ✓ |
+| `extra_turn` | ✓ | | | | ✓ | |
+| `add_tag`, `remove_tag`, `spawn`, `transform` | | ✓ | ✓ | ✓ | ✓ | ✓ |
+| conditions (`first_move`, `cooldown`, `target_value`) | ✓ | | | | | |
+
+Rules of thumb:
+
+- **Move script** = *capabilities*: how the piece moves and fights, evaluated
+  while generating its moves (plus the condition discounts).
+- **Event scripts** = *what happens when*: effects fire at the moment the
+  event occurs, applied from the acting square (the mover's square, or the
+  death square for `on_destroyed`).
+- In an event script the combat blocks apply their Move-script behaviour
+  immediately:
+  - `aoe` — freeze every **enemy** standing next to the acting square for
+    `duration` plies (`0` = permanent). The `frozen` tag is honoured by the
+    move generator for *all* pieces, standard or custom.
+  - `ranged` — strike along the eight rays, capturing the first enemy on
+    each line (any piece ends the line, exactly like the Move capability).
+  - `ranged_aoe` — the ranged strike **and** the adjacent freeze.
+  - `displace` — shove the piece `range` squares along `direction` aside to
+    a clear square (or the `land` coordinate), carrying its tags/cooldown.
+  - `extra_turn` (Turn end) — the piece that just moved keeps the turn;
+    `on_turn_start` never fires because the turn never ended.
+  - **Royalty is safe**: trigger strikes never capture a king (or a
+    royalty-flagged custom piece), and never shove one.
+- Effects may also target coordinates (`sq`) — see §2.2.1.
+
 ### 2.1 Movement blocks (`timeline`)
 
 | `type` | Params | Price | Meaning |

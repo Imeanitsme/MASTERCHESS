@@ -486,29 +486,46 @@
   }
 
   function buildPalette() {
-    var move = $("pal-move"), spec = $("pal-special");
-    var eff = $("pal-effects"), cond = $("pal-conditions");
-    move.innerHTML = "";
-    spec.innerHTML = "";
-    eff.innerHTML = "";
-    cond.innerHTML = "";
+    var isMove = state.trigger === "on_select_move";
+    var hMove = $("pal-h-move"), gMove = $("pal-move");
+    var hSpec = $("pal-h-special"), gSpec = $("pal-special");
+    var hEff = $("pal-h-effects"), gEff = $("pal-effects");
+    var hCond = $("pal-h-cond"), gCond = $("pal-conditions");
+    gMove.innerHTML = "";
+    gSpec.innerHTML = "";
+    gEff.innerHTML = "";
+    gCond.innerHTML = "";
+
+    function place(h, g, on) { h.hidden = !on; g.hidden = !on; }
+
+    // the palette only offers what the open script can actually receive
+    place(hMove, gMove, isMove);
+    place(hCond, gCond, isMove);
+    hSpec.textContent = isMove ? "Special" : "Actions";
 
     P.ACTIONS.forEach(function (a) {
+      if (!accepts("main", a.type)) return;
       var price = P.blockValue({ type: a.type, params: {} });
       var b = palItem(a.type, a.label, "+" + price, "");
-      (a.group === "movement" ? move : spec).appendChild(b);
+      (isMove && a.group === "movement" ? gMove : gSpec).appendChild(b);
     });
 
-    P.EFFECTS.forEach(function (a) {
-      var b = palItem(a.type, a.label, "+" + (P.EFFECT_PRICES[a.type] || 0), "eff");
-      eff.appendChild(b);
-    });
+    if (isMove) {
+      P.CONDITIONS.forEach(function (c) {
+        var price = P.CONDITION_PRICES[c.type];
+        var b = palItem(c.type, c.label, (price > 0 ? "+" : "") + price, "cond");
+        gCond.appendChild(b);
+      });
+    } else {
+      P.EFFECTS.forEach(function (a) {
+        var b = palItem(a.type, a.label, "+" + (P.EFFECT_PRICES[a.type] || 0), "eff");
+        gEff.appendChild(b);
+      });
+    }
 
-    P.CONDITIONS.forEach(function (c) {
-      var price = P.CONDITION_PRICES[c.type];
-      var b = palItem(c.type, c.label, (price > 0 ? "+" : "") + price, "cond");
-      cond.appendChild(b);
-    });
+    // a group with nothing to offer stays hidden
+    place(hSpec, gSpec, gSpec.children.length > 0);
+    place(hEff, gEff, gEff.children.length > 0);
   }
 
   /* --------------------------------------------------- script stacks -- */
@@ -527,11 +544,48 @@
     return mainStack();
   }
 
+  /* --------------------------------------------------- block routing --- */
+  // Every action belongs to specific scripts: the Move script holds the
+  // movement/combat *capabilities* (they shape move generation), while the
+  // event scripts hold what happens *when* something occurs. A block may
+  // only be dropped into a script listed here.
+  var ALL_EVENTS = [
+    "on_move_execute", "on_capture", "on_turn_start", "on_turn_end", "on_destroyed",
+  ];
+  var TABS_FOR = {
+    // movement capabilities — Move script only
+    step_ortho: ["on_select_move"], step_diag: ["on_select_move"],
+    slide_ortho: ["on_select_move"], slide_diag: ["on_select_move"],
+    knight: ["on_select_move"], vector: ["on_select_move"],
+    jump: ["on_select_move"], teleport: ["on_select_move"],
+    // combat capabilities — Move, plus the events they can fire from
+    ranged: ["on_select_move", "on_capture", "on_destroyed"],
+    aoe: ["on_select_move", "on_capture", "on_turn_start", "on_turn_end", "on_destroyed"],
+    ranged_aoe: ["on_select_move", "on_capture", "on_destroyed"],
+    displace: ["on_select_move", "on_capture", "on_destroyed"],
+    extra_turn: ["on_select_move", "on_turn_end"],
+    // pure effects — every event script
+    add_tag: ALL_EVENTS, remove_tag: ALL_EVENTS,
+    spawn: ALL_EVENTS, transform: ALL_EVENTS,
+  };
+
   function accepts(id, type) {
-    var t = targetOf(type);
-    if (id === "cond") return t === "condition";
-    if (state.trigger === "on_select_move") return t === "timeline";
-    return t === "effect";
+    if (id === "cond") return targetOf(type) === "condition";
+    var tabs = TABS_FOR[type];
+    if (!tabs) return state.trigger === "on_select_move" && targetOf(type) === "timeline";
+    return tabs.indexOf(state.trigger) >= 0;
+  }
+
+  /** "AOE freeze belongs in: Capture, Turn start, Turn end or Destroyed" */
+  function belongsText(type) {
+    var tabs = TABS_FOR[type] || [];
+    var names = tabs.map(function (k) {
+      return k === "on_select_move" ? "the Move script" : HATS[k].tab;
+    });
+    if (!names.length) return "That block does not belong here";
+    var last = names.pop();
+    var head = names.length ? names.join(", ") + " or " : "";
+    return labelFor(type) + " belongs in " + head + last;
   }
 
   function appendActive(type) {
@@ -540,12 +594,11 @@
     if (t === "condition" && state.trigger !== "on_select_move") {
       state.trigger = "on_select_move"; // restrictions live in the Move script
       renderScript();
+      buildPalette();
     }
     var id = t === "condition" ? "cond" : "main";
     if (!accepts(id, type)) {
-      toast(t === "effect"
-        ? "Effects belong to an event tab — pick one above first"
-        : "Movement blocks belong to the Move tab");
+      toast(belongsText(type));
       return;
     }
     insertBlock(id, stackById(id).length, type);
@@ -641,6 +694,7 @@
         if (state.trigger === t.key) return;
         state.trigger = t.key;
         renderScript();
+        buildPalette(); // each script offers only its own blocks
       };
       tabs.appendChild(b);
     });
@@ -657,7 +711,7 @@
     empty.hidden = items.length > 0;
     empty.textContent = state.trigger === "on_select_move"
       ? "Drag movement blocks here — they chain top to bottom."
-      : "Drag effect blocks here — they fire when this event happens.";
+      : "Drag blocks here — they fire when this event happens.";
     items.forEach(function (b, i) {
       stack.appendChild(blockEl(b, "main", i));
     });
@@ -964,6 +1018,9 @@
       slider("dist", "leap", 1, 7, 7);
       check("all", "all 8 directions");
       check("leap_over_obstacles", "phase through pieces");
+    } else if (ty === "aoe" || ty === "ranged_aoe") {
+      // in an event script these blocks freeze enemies where they stand
+      if (state.trigger !== "on_select_move") num("duration", "plies", 0, 60, 2);
     } else if (ty === "displace") {
       if (!Array.isArray(p.direction)) p.direction = [0, -1];
       selectRaw("shove", [
