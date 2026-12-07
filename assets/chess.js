@@ -185,6 +185,10 @@
     if (w.has_moved === false && g.cmoved[originSq]) return false;
     if (w.tag && !tagActive(g, originSq, w.tag)) return false;
     if (w.region && !inRegion(w.region, originSq, color)) return false;
+    // KING CHECK FILTER: the block only fires while its own king is (or is
+    // not) in check.
+    if (w.in_check === true && !g.inCheck(color)) return false;
+    if (w.in_check === false && g.inCheck(color)) return false;
     return true;
   }
 
@@ -463,6 +467,48 @@
     return effects;
   }
 
+  /**
+   * ON_DESTROYED — the captured piece's own hook, run once its square is
+   * already empty so blocks see the final position. Undoable: effects land
+   * on the capturing move's undo frame.
+   */
+  function runDestroyedTriggers(g, undo) {
+    if (undo.capturedSquare == null || undo.capturedSquare < 0 || !undo.capturedPiece) return;
+    var def = g.customByType[String(undo.capturedPiece).toUpperCase()];
+    if (!def || !def.triggers || !def.triggers.on_destroyed) return;
+    if (!undo.effects) undo.effects = [];
+    var side = colorOf(undo.capturedPiece);
+    var pseudo = { from: -1, to: -1, color: side, captured: null, flags: "" };
+    var blocks = def.triggers.on_destroyed;
+    for (var i = 0; i < blocks.length; i++) {
+      runEffectBlock(g, blocks[i], undo.capturedSquare, pseudo, undo.effects);
+    }
+  }
+
+  /**
+   * ON_TURN_END (side that just moved) / ON_TURN_START (side now to move).
+   * Extra turns never call this — the turn did not end. Every effect is
+   * recorded on the move's undo frame so _unmake reverses it.
+   */
+  function runTurnTriggers(g, undo, ended, started) {
+    for (var sq = 0; sq < 64; sq++) {
+      var letter = g.board[sq];
+      if (!letter) continue;
+      var def = g.customByType[String(letter).toUpperCase()];
+      if (!def || !def.triggers) continue;
+      var side = colorOf(letter);
+      var blocks = null;
+      if (side === ended && def.triggers.on_turn_end) blocks = def.triggers.on_turn_end;
+      else if (side === started && def.triggers.on_turn_start) blocks = def.triggers.on_turn_start;
+      if (!blocks || !blocks.length) continue;
+      if (!undo.effects) undo.effects = [];
+      var pseudo = { from: -1, to: -1, color: side, captured: null, flags: "" };
+      for (var i = 0; i < blocks.length; i++) {
+        runEffectBlock(g, blocks[i], sq, pseudo, undo.effects);
+      }
+    }
+  }
+
   function runEffectBlock(g, block, sq, move, effects) {
     if (!block || !block.type) return;
     var p = block.params || {};
@@ -525,7 +571,7 @@
           var a = ar * 8 + ac;
           if (!g.board[a]) spots.push(a);
         }
-      } else if (!g.board[move.from]) {
+      } else if (move.from >= 0 && !g.board[move.from]) {
         spots.push(move.from); // the square it just vacated
       }
       for (i = 0; i < spots.length && i < count; i++) {
@@ -1289,6 +1335,7 @@
     // secondary effects — only for a real move, never during a trial
     if (withEffects && this.customs.length && !isDrop) {
       undo.effects = runTriggers(this, move);
+      runDestroyedTriggers(this, undo); // the victim's own ON_DESTROYED
     }
 
     // clocks
@@ -1317,8 +1364,15 @@
     }
 
     // Extra turn: the same side moves again (turn and clocks stay put).
-    // Extra turn: the same side moves again (turn and clocks stay put).
     this.turn = flagsX ? us : opposite(us);
+
+    // ON_TURN_END (mover's side) / ON_TURN_START (side now to move) —
+    // undoable like every other effect: recorded on this move's undo frame.
+    // An extra turn (flagsX) skips them: the turn never ended.
+    if (withEffects && this.customs.length && !isDrop && !flagsX) {
+      runTurnTriggers(this, undo, us, this.turn);
+    }
+
     this._countCheck(move);
     this._stack.push(undo);
   };
