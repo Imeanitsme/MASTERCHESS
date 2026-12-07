@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Chess — Piece Workshop</title>
   <link rel="stylesheet" href="assets/style.css" />
+  <link rel="stylesheet" href="assets/lobby.css" />
   <link rel="stylesheet" href="assets/construction.css" />
 </head>
 <body class="workshop-page">
@@ -12,7 +13,7 @@
   <!-- ======================================================== header ==== -->
   <header class="lobby-top">
     <a class="logo lobby-logo" href="index.html">
-      <i data-lucide="crown"></i><span>Chess</span>
+      <span class="logo-mark"><i data-lucide="crown"></i></span><span class="logo-text">Chess</span>
     </a>
     <nav class="lobby-nav" aria-label="Sections">
       <button class="lnav" data-go="index.html">Play</button>
@@ -69,6 +70,7 @@
 
       <div class="ic-actions">
         <button class="btn" id="btn-edit" disabled><i data-lucide="pencil"></i>Edit</button>
+        <button class="btn" id="btn-share" disabled><i data-lucide="share-2"></i>Share</button>
         <button class="btn danger-ghost" id="btn-delete" disabled><i data-lucide="trash-2"></i>Delete</button>
       </div>
 
@@ -84,6 +86,27 @@
   <button class="new-piece" id="btn-new">
     <i data-lucide="plus"></i><span>NEW PIECE</span>
   </button>
+  <button class="import-piece" id="btn-import">
+    <i data-lucide="clipboard-paste"></i><span>IMPORT CODE</span>
+  </button>
+
+  <!-- ======================================= share-code import ========= -->
+  <div class="sheet-overlay" id="import-overlay" hidden>
+    <section class="sheet" role="dialog" aria-label="Import share code">
+      <button class="modal-close" id="import-close">✕</button>
+      <h2>Import share code</h2>
+      <label class="opt-label" for="import-code">Piece share code</label>
+      <textarea class="text-input code-input" id="import-code" rows="4"
+                placeholder="PCS-9x2A-K7F1-…" autocomplete="off" spellcheck="false"></textarea>
+      <p class="hint warn" id="import-err" hidden></p>
+      <div class="btn-row">
+        <button class="btn ghost" id="import-cancel">Cancel</button>
+        <button class="btn primary" id="import-confirm">
+          <i data-lucide="download"></i>Import piece
+        </button>
+      </div>
+    </section>
+  </div>
 
   <!-- ============================================ stage 1 modal ========= -->
   <div class="sheet-overlay" id="stage1-overlay" hidden>
@@ -142,42 +165,79 @@
     </header>
 
     <div class="ed-body">
-      <!-- board viewport -->
+      <!-- board viewport + test arena -->
       <section class="ed-board-col">
+        <div class="ed-modes" id="ed-modes">
+          <button class="mode-btn on" data-mode="preview">
+            <i data-lucide="eye"></i>Preview
+          </button>
+          <button class="mode-btn" data-mode="test">
+            <i data-lucide="swords"></i>Test arena
+          </button>
+        </div>
+
         <div class="ed-board" id="ed-board">
           <div id="ed-sq"></div>
           <div id="ed-overlay"></div>
+          <div id="ed-hl" hidden></div>
+          <div id="ed-pieces" hidden></div>
           <img id="ed-piece" alt="piece" hidden />
         </div>
-        <p class="ed-legend">
+
+        <p class="ed-legend" id="ed-legend">
           <span class="lg blue">destinations</span>
           <span class="lg red">captures</span>
           <span class="lg yellow">jump path</span>
           <span class="lg purple">AOE zone</span>
         </p>
+
+        <div class="arena-tray" id="arena-tray" hidden>
+          <div class="tray-row">
+            <button class="side-btn on" data-side="w">White</button>
+            <button class="side-btn" data-side="b">Black</button>
+            <button class="tray-btn" data-arm="erase">Eraser</button>
+            <button class="tray-btn" id="arena-pass">Swap turn</button>
+            <button class="tray-btn" id="arena-clear">Clear</button>
+            <button class="tray-btn" id="arena-reset">Reset</button>
+            <span class="tray-turn" id="arena-turn">White to move</span>
+          </div>
+          <div class="tray-pieces" id="tray-pieces"></div>
+          <p class="tray-hint">
+            Tap a piece, then a highlighted square to move. Pick from the tray to
+            spawn — the piece you are building plays for real.
+          </p>
+        </div>
       </section>
 
-      <!-- palette -->
+      <!-- scratch-style script area -->
+      <section class="ed-script" id="ed-script">
+        <div class="scr-tabs" id="scr-tabs"></div>
+        <div class="scr-canvas" id="scr-canvas">
+          <div class="scr-hat h-blue" id="scr-hat">when selected — can move</div>
+          <div class="scr-stack" id="scr-stack"></div>
+          <p class="scr-empty" id="scr-empty">Drag movement blocks here — they chain top to bottom.</p>
+          <div class="scr-sub" id="scr-sub">Restrictions</div>
+          <div class="scr-stack" id="scr-restrictions"></div>
+        </div>
+        <p class="hint" id="scr-hint">Blocks chain top → bottom.</p>
+      </section>
+
+      <!-- block palette -->
       <aside class="ed-palette">
-        <h3>Actions</h3>
-        <div class="pal-group" id="pal-actions"></div>
+        <h3>Movement</h3>
+        <div class="pal-group" id="pal-move"></div>
+        <h3>Special</h3>
+        <div class="pal-group" id="pal-special"></div>
+        <h3>Trigger effects</h3>
+        <div class="pal-group" id="pal-effects"></div>
         <h3>Conditions</h3>
         <div class="pal-group" id="pal-conditions"></div>
-        <p class="hint">Click a block to add it to the timeline.</p>
+        <p class="hint">
+          Drag a block into the script — or click to append. Drag a block out of
+          the script to delete it.
+        </p>
       </aside>
     </div>
-
-    <!-- bottom timeline track -->
-    <footer class="ed-timeline">
-      <div class="tl-head">
-        <b>Timeline</b>
-        <span class="hint" id="tl-hint">Blocks execute left → right during a move</span>
-      </div>
-      <div class="tl-wrap">
-        <p class="tl-empty" id="tl-empty">No blocks yet — add one from the palette.</p>
-        <div class="tl-track" id="tl-track"></div>
-      </div>
-    </footer>
   </div>
 
   <!-- ==================================================== confirm ====== -->
@@ -195,6 +255,8 @@
   <div id="toast" hidden></div>
 
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  <script src="assets/themes.js"></script>
+  <script src="assets/chess.js"></script>
   <script src="assets/pieces.js"></script>
   <script src="assets/construction.js"></script>
 </body>

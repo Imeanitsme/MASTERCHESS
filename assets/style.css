@@ -1406,6 +1406,43 @@ a.logo { text-decoration: none; }
   }
 }
 
+/* suggested-move arrow under the move being analysed — sits below the
+   badge (z-6) and above the pieces (z-3); one SVG scaled to the board */
+#arrow-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+#arrow-layer svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* three passes over the same path: the white halo defines the arrow on
+   dark squares, the dark edge on light squares, the orange body stays
+   semi-transparent so the board reads through it */
+#arrow-layer .sug-halo {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.7);
+  stroke-width: 12;
+  stroke-linejoin: round;
+}
+
+#arrow-layer .sug-edge {
+  fill: none;
+  stroke: rgba(12, 12, 12, 0.55);
+  stroke-width: 5;
+  stroke-linejoin: round;
+}
+
+#arrow-layer .sug-arrow {
+  fill: rgba(255, 165, 0, 0.75);
+}
+
 .btn.ghost.accent { color: var(--accent); border-color: rgba(129, 182, 76, 0.5); }
 .btn.ghost.accent:hover { background: rgba(129, 182, 76, 0.16); color: var(--accent-hover); }
 .btn.ghost.accent svg { width: 15px; height: 15px; margin-right: 5px; }
@@ -1443,6 +1480,7 @@ a.logo { text-decoration: none; }
 .mi-inaccuracy { background: #f0b429; }
 .mi-mistake { background: #e6832a; }
 .mi-blunder { background: #e5484d; }
+.mi-missed { background: #8b5cf6; }
 
 /* ---------------------------------------------------------- responsive -- */
 

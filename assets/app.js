@@ -477,6 +477,7 @@
     inaccuracy: "?!",
     mistake: "?",
     blunder: "??",
+    missed: "\u2260",
   };
   var MI_TITLE = {
     book: "Book move",
@@ -488,6 +489,7 @@
     inaccuracy: "Inaccuracy",
     mistake: "Mistake",
     blunder: "Blunder",
+    missed: "Missed win \u2014 a stronger move was available",
   };
 
   function mvButton(m, ply, current) {
@@ -2265,10 +2267,94 @@
   }
 
   /**
+   * Orange arrow suggesting the engine's best move for the position before
+   * the move under inspection — shown for missed wins and the inaccuracy
+   * ladder so the stronger move that was available is visible on the board.
+   * Refreshed from updatePieceBadge(), which every ply/flip/mark change
+   * already goes through.
+   */
+  function updateSuggestionArrow() {
+    var layer = $("arrow-layer");
+    layer.innerHTML = "";
+    if (!S.analyze || !S.started) return;
+
+    var ply = S.viewPly != null ? S.viewPly : game.history().length;
+    if (ply <= 0) return;
+    var cls = S.marks[ply - 1];
+    if (
+      cls !== "missed" &&
+      cls !== "inaccuracy" &&
+      cls !== "mistake" &&
+      cls !== "blunder"
+    ) return;
+
+    // the suggestion is the engine's best line for the position BEFORE the
+    // played move (analyses index = ply - 1); it exists whenever a mark does
+    var bm = Analyzer && Analyzer.bestmove ? Analyzer.bestmove(ply - 1) : null;
+    if (!bm || typeof bm.uci !== "string" || bm.uci.length < 4) return;
+
+    var from = E.squareToIndex(bm.uci.slice(0, 2));
+    var to = E.squareToIndex(bm.uci.slice(2, 4));
+    // drops ("p@e4"), null moves and castling oddities never reach the board
+    if (from < 0 || to < 0 || from === to) return;
+
+    // square centres in viewBox units (100 = one cell); UI.disp flips the
+    // arrow with the board orientation, like the badge does
+    var d1 = UI.disp(from);
+    var d2 = UI.disp(to);
+    var ax = (d1 & 7) * 100 + 50;
+    var ay = (d1 >> 3) * 100 + 50;
+    var bx = (d2 & 7) * 100 + 50;
+    var by = (d2 >> 3) * 100 + 50;
+    function clamp800(v) { return v < 0 ? 0 : v > 800 ? 800 : v; }
+    ax = clamp800(ax);
+    ay = clamp800(ay);
+    bx = clamp800(bx);
+    by = clamp800(by);
+
+    var dx = bx - ax;
+    var dy = by - ay;
+    var len = Math.sqrt(dx * dx + dy * dy);
+    if (!len) return;
+    var ux = dx / len;
+    var uy = dy / len;
+
+    // geometry: the tip stops 22 units short of the target centre, the
+    // triangular head (46 long) sits behind it, the rounded stem (half-width
+    // 12, head half-width 27) starts at the centre of the origin square
+    var tipX = clamp800(bx - ux * 22);
+    var tipY = clamp800(by - uy * 22);
+    var baseX = tipX - ux * 46;
+    var baseY = tipY - uy * 46;
+    var px = -uy;
+    var py = ux;
+    var d =
+      "M" + (ax + px * 12) + " " + (ay + py * 12) +
+      "L" + (baseX + px * 12) + " " + (baseY + py * 12) +
+      "L" + (baseX + px * 27) + " " + (baseY + py * 27) +
+      "L" + tipX + " " + tipY +
+      "L" + (baseX - px * 27) + " " + (baseY - py * 27) +
+      "L" + (baseX - px * 12) + " " + (baseY - py * 12) +
+      "L" + (ax - px * 12) + " " + (ay - py * 12) +
+      "Z";
+
+    // three passes over one path: white halo (reads on dark squares), dark
+    // edge (reads on light squares), then the semi-transparent orange fill
+    layer.innerHTML =
+      '<svg viewBox="0 0 800 800" preserveAspectRatio="none" aria-hidden="true">' +
+      '<path class="sug-halo" d="' + d + '"></path>' +
+      '<path class="sug-edge" d="' + d + '"></path>' +
+      '<path class="sug-arrow" d="' + d + '"></path>' +
+      "</svg>";
+  }
+
+  /**
    * Analysis badge pinned to the top-right corner of the piece that played
    * the move currently under inspection.
    */
   function updatePieceBadge() {
+    // the suggested-move arrow shares every refresh point with the badge
+    updateSuggestionArrow();
     var layer = $("badge-layer");
     layer.innerHTML = "";
     if (!S.analyze || !S.started) return;

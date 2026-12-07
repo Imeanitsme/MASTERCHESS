@@ -59,11 +59,22 @@ The landing page is a Chess.com-style lobby:
   bar of saved pieces (icon, name, auto-calculated point value), a central
   inspection viewport with pointer-tracking 3D tilt, an info card with the full
   valuation breakdown, and a bottom-right **+ NEW PIECE** anchor. Creation is
-  two-stage: **Stage 1** uploads a transparent PNG/SVG sprite, sets the name
-  and royalty flag (point value stays locked to *Auto-Calculated*); **Stage 2**
-  is a board workspace with a palette of movement/special/condition blocks that
-  you drop into a sequential timeline track, with live overlays (blue
-  destinations, red captures, yellow jump arcs, purple AOE zones).
+  two-stage: **Stage 1** uploads a transparent PNG/SVG sprite (oversized icons
+  are auto-scaled to ≤256 px, aspect preserved), sets the name and royalty flag
+  (point value stays locked to *Auto-Calculated*); **Stage 2** is a board
+  workspace with a **Scratch-style script editor**: colored *hat* blocks for
+  each trigger (`On move`, `Capture`, `Turn start`, `Turn end`, `Destroyed`),
+  a palette grouped into Movement / Special / Trigger effects / Conditions, and
+  pointer drag & drop with a floating ghost and insertion indicator — click to
+  append, drag a block out of the script to delete. Every block carries a
+  funnel button opening a **`when` filter** (`has_moved`, tag, region,
+  `in_check`) so it only runs in certain states. Live overlays show blue
+  destinations, red captures, yellow jump arcs and purple AOE zones.
+  - **Test arena** — the same board doubles as a sandbox: switch to *Test
+    arena* and the piece is a real playable piece (tap to select, tap to move,
+    engine-legal moves only), with a spawn tray (standard pieces + this piece),
+    side toggle, eraser, swap-turn, clear and reset. Script edits rebuild the
+    arena in place, preserving the arrangement.
   - **Valuation engine** (`assets/pieces.js`) computes the point value from
     timeline complexity exactly per spec §4 — `Base (1) + Mobility + Actions −
     Conditions`. Manual point input is not possible.
@@ -71,6 +82,11 @@ The landing page is a Chess.com-style lobby:
     recalculation (rejects tampering), and icon sanitisation.
   - Pieces persist in `localStorage` with quota-safe pruning; imported bundles
     carry an **[Imported]** tag.
+  - **Share codes** — the *Share* button copies a portable `PCS-XXXX-XXXX-…`
+    Base64 code for the selected piece; *IMPORT CODE* decodes it, runs the
+    3-pass security check (bounds, point recalculation, icon sanitisation) and
+    saves it as a fresh local copy. Format and schema:
+    `docs/block-engine.md`.
 
 ### Game modes
 
@@ -110,7 +126,11 @@ The landing page is a Chess.com-style lobby:
   undo stay available.
 - After the game, **Analyze game** runs the engine over every position and
   classifies each move — book, brilliant, great, best, excellent, good,
-  inaccuracy, mistake, blunder — and the result is saved with the match.
+  **missed** (a winning move existed and the player chose another), inaccuracy,
+  mistake, blunder — and the result is saved with the match.
+- **Suggested-move arrow** — on a miss/inaccuracy/mistake/blunder ply the board
+  draws the engine's recommended move (orange arrow, white halo + dark edge so
+  it reads on both square colors), anchored to the board's flip orientation.
 - **Eval bar** — follows the position being inspected; per-ply scores are
   stored so a finished game replays its own bar without re-running the engine.
   Positions not yet analysed show a dimmed *pending* state rather than a stale
@@ -165,10 +185,10 @@ index.html            lobby (landing page: rail, stage, HUD, profile, settings)
 game.html             the game (board, sidebar, modals, replay bar, badge layer)
 construction.html     Piece Workshop (construction lobby + two-stage editor)
 assets/
-  chess.js            rules engine + 8 variants (browser global + CommonJS)
+  chess.js            rules engine + 8 variants + block/trigger engine
   pieces.js           custom piece model, valuation engine, security checks
-  construction.js     workshop controller (registry, inspection, editor)
-  construction.css    workshop + editor layout
+  construction.js     workshop controller (registry, Scratch editor, arena)
+  construction.css    workshop + script editor + arena layout
   style.css           Chess.com-inspired layout, dark/light themes
   lobby.css           lobby layout (rail, stage, HUD, sheets, dock)
   themes.js           board & piece-set catalog
@@ -184,15 +204,17 @@ assets/
 boards/               37 board images (1600×1600 PNG)
 pieces/               40 piece sets × 12 pieces
 vendor/stockfish/     Stockfish 19 Lite (WASM) + license
-docs/                 design notes (custom pieces spec)
+docs/                 design notes (custom pieces spec, block engine reference)
 tools/
   serve.mjs           static server
   fetch-assets.mjs    one-off downloader for boards/pieces
   default-config.json readable names for the theme catalog
 tests/
   rules.test.mjs      FIDE rules suite (331 checks)
-  variants.test.mjs   variant suite (181 checks)
+  variants.test.mjs   variant suite (182 checks)
   pieces.test.mjs     custom piece suite (74 checks)
+  custom.test.mjs     block/trigger engine suite (75 checks)
+  bundle.test.mjs     P2P bundle manifest suite (34 checks)
 ```
 
 ## Credits

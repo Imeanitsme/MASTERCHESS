@@ -46,6 +46,19 @@
     extra_turn: 6.0, // extra turn / multi-attack
     teleport: 5.0, // unrestricted teleportation
     ranged_aoe: 4.5, // ranged AOE capture (spec §4 worked example)
+    displace: 2.0, // shove a friendly piece onward (spec: SWAP/DISPLACE)
+  };
+
+  /**
+   * Prices for trigger effect blocks (spec: State / Actions). These live in
+   * `triggers`, not the movement timeline, but they still cost points —
+   * otherwise a free transform/spawn would break the draft budget.
+   */
+  var EFFECT_PRICES = {
+    add_tag: 1.0,
+    remove_tag: 0.5,
+    transform: 3.0,
+    spawn: 2.5,
   };
 
   /** Condition Discounts — subtracted from the total (spec §4 table). */
@@ -78,6 +91,28 @@
     { type: "aoe", label: "AOE freeze", group: "special" },
     { type: "extra_turn", label: "Extra turn", group: "special" },
     { type: "ranged_aoe", label: "Ranged AOE capture", group: "special" },
+    { type: "displace", label: "Displace (push)", group: "special" },
+  ];
+
+  /** Effect blocks that may run inside a trigger stack. */
+  var EFFECTS = [
+    { type: "add_tag", label: "Add tag", group: "state" },
+    { type: "remove_tag", label: "Remove tag", group: "state" },
+    { type: "spawn", label: "Spawn piece", group: "action" },
+    { type: "transform", label: "Transform into", group: "action" },
+  ];
+
+  /**
+   * Trigger stacks (spec: trigger list). `on_select_move` is the movement
+   * timeline itself; the rest are effect stacks read by chess.js.
+   */
+  var TRIGGERS = [
+    { key: "on_select_move", label: "On select — can move", kind: "movement" },
+    { key: "on_move_execute", label: "On move executed", kind: "effect" },
+    { key: "on_capture", label: "On capture", kind: "effect" },
+    { key: "on_turn_start", label: "Turn start", kind: "effect" },
+    { key: "on_turn_end", label: "Turn end", kind: "effect" },
+    { key: "on_destroyed", label: "When destroyed", kind: "effect" },
   ];
 
   var CONDITIONS = [
@@ -99,6 +134,7 @@
     if (Array.isArray(p.dirs)) return p.dirs.length;
     if (typeof p.dirs === "number") return p.dirs;
     if (typeof p.lines === "number") return p.lines;
+    if (Array.isArray(p.vectors)) return p.vectors.length; // priced per vector
     if (typeof p.vectors === "number") return p.vectors;
     var def = DEFAULT_DIRS[type];
     return def == null ? 1 : def;
@@ -137,6 +173,7 @@
     piece = piece || {};
     var timeline = piece.timeline || [];
     var conditions = piece.conditions || [];
+    var triggers = piece.triggers || {};
     var base = BASE_COST;
     var actions = 0;
     var parts = [];
@@ -150,6 +187,23 @@
         label: labelOf(timeline[i].type, ACTIONS),
         value: v,
       });
+    }
+
+    // trigger effect blocks (add_tag / transform / spawn …) cost points too
+    for (var t = 0; t < TRIGGERS.length; t++) {
+      var stack = triggers[TRIGGERS[t].key];
+      if (!Array.isArray(stack)) continue;
+      for (var s = 0; s < stack.length; s++) {
+        var ev = EFFECT_PRICES[stack[s] && stack[s].type];
+        if (ev == null) continue;
+        actions += ev;
+        parts.push({
+          kind: "effect",
+          type: stack[s].type,
+          label: labelOf(stack[s].type, EFFECTS),
+          value: ev,
+        });
+      }
     }
 
     var discounts = 0;
@@ -176,6 +230,9 @@
       if (parts[k].kind !== "action") continue;
       if (MOBILE[parts[k].type]) mobility += parts[k].value;
       else special += parts[k].value;
+    }
+    for (var e = 0; e < parts.length; e++) {
+      if (parts[e].kind === "effect") special += parts[e].value;
     }
 
     var total = base + mobility + special - Math.abs(discounts);
@@ -282,6 +339,7 @@
       imported: false,
       timeline: [],
       conditions: [],
+      triggers: {},
     };
   }
 
@@ -297,13 +355,46 @@
     p.timeline = Array.isArray(raw.timeline)
       ? raw.timeline.filter(function (b) { return b && PRICES[b.type] != null; })
           .map(function (b) {
-            return { type: b.type, params: b.params && typeof b.params === "object" ? b.params : {} };
+            var blk = {
+              type: b.type,
+              params: b.params && typeof b.params === "object" ? b.params : {},
+            };
+            // per-block conditions (TAG CHECK / region / king check filter)
+            if (b.when && typeof b.when === "object") {
+              var w = {};
+              if (typeof b.when.has_moved === "boolean") w.has_moved = b.when.has_moved;
+              if (typeof b.when.in_check === "boolean") w.in_check = b.when.in_check;
+              if (typeof b.when.tag === "string") w.tag = b.when.tag.slice(0, 32);
+              if (typeof b.when.region === "string") w.region = b.when.region.slice(0, 32);
+              if (typeof b.when.target_region === "string") {
+                w.target_region = b.when.target_region.slice(0, 32);
+              }
+              if (Object.keys(w).length) blk.when = w;
+            }
+            return blk;
           })
       : [];
     p.conditions = Array.isArray(raw.conditions)
       ? raw.conditions.filter(function (c) { return c && CONDITION_PRICES[c.type] != null; })
           .map(function (c) { return { type: c.type, params: c.params || {} }; })
       : [];
+    // trigger stacks: only known triggers, only priced effect blocks
+    if (raw.triggers && typeof raw.triggers === "object") {
+      for (var t = 0; t < TRIGGERS.length; t++) {
+        var key = TRIGGERS[t].key;
+        if (key === "on_select_move") continue; // that IS the timeline
+        var arr = raw.triggers[key];
+        if (!Array.isArray(arr)) continue;
+        var kept = arr.filter(function (b) { return b && EFFECT_PRICES[b.type] != null; })
+          .map(function (b) {
+            return {
+              type: b.type,
+              params: b.params && typeof b.params === "object" ? b.params : {},
+            };
+          });
+        if (kept.length) p.triggers[key] = kept;
+      }
+    }
     return p;
   }
 
@@ -348,6 +439,58 @@
     }
   }
 
+  /* ------------------------------------------------------- share code -- */
+
+  // Base64url JSON payload grouped as PCS-XXXX-XXXX-… (spec §5 share code).
+  function b64encode(str) {
+    var b64 = typeof btoa === "function"
+      ? btoa(unescape(encodeURIComponent(str)))
+      : Buffer.from(str, "utf8").toString("base64");
+    return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function b64decode(body) {
+    var b64 = body.replace(/-/g, "+").replace(/_/g, "/");
+    while (b64.length % 4) b64 += "=";
+    return typeof atob === "function"
+      ? decodeURIComponent(escape(atob(b64)))
+      : Buffer.from(b64, "base64").toString("utf8");
+  }
+
+  /** Encode a piece as a portable share code: `PCS-9x2A-K7F1-…`. */
+  function shareCode(piece) {
+    var p = normalize(piece);
+    delete p.imported; // shared pieces are fresh on the receiving side
+    // embed the claimed value so the receiver's recalculation pass (spec §6.3b)
+    // can detect a tampered payload
+    p.value = round1(value(p));
+    var groups = (b64encode(JSON.stringify(p)).match(/.{1,4}/g) || []).join("-");
+    return "PCS-" + groups;
+  }
+
+  /**
+   * Decode a share code and run the 3-pass security check.
+   * @returns {{ok:boolean, errors:string[], piece:Object|null}}
+   */
+  function parseShareCode(code) {
+    if (typeof code !== "string") return { ok: false, errors: ["malformed share code"], piece: null };
+    var c = code.trim().replace(/\s+/g, "");
+    if (!/^PCS-/i.test(c)) return { ok: false, errors: ["missing PCS- prefix"], piece: null };
+    var body = c.slice(4).replace(/-/g, "");
+    if (!body || !/^[A-Za-z0-9_=]+$/.test(body)) {
+      return { ok: false, errors: ["invalid share code"], piece: null };
+    }
+    var raw;
+    try {
+      raw = JSON.parse(b64decode(body));
+    } catch (e) {
+      return { ok: false, errors: ["share code is not valid data"], piece: null };
+    }
+    var res = validate(raw);
+    if (res.ok) res.piece.imported = true;
+    return res;
+  }
+
   var Pieces = {
     // constants
     BASE_COST: BASE_COST,
@@ -356,8 +499,11 @@
     ARMY_BUDGET: ARMY_BUDGET,
     STANDARD_ARMY: STANDARD_ARMY,
     PRICES: PRICES,
+    EFFECT_PRICES: EFFECT_PRICES,
     CONDITION_PRICES: CONDITION_PRICES,
     ACTIONS: ACTIONS,
+    EFFECTS: EFFECTS,
+    TRIGGERS: TRIGGERS,
     CONDITIONS: CONDITIONS,
 
     // valuation
@@ -370,6 +516,10 @@
     normalize: normalize,
     uid: uid,
     validate: validate,
+
+    // share codes
+    shareCode: shareCode,
+    parseShareCode: parseShareCode,
 
     // storage
     list: read,

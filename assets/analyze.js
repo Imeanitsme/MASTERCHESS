@@ -7,7 +7,7 @@
  *   • the eval for the bar          → Analyzer.configure({ onEval })
  *   • a classification per move     → Analyzer.configure({ onMark })
  *     book | brilliant | great | best | excellent | good |
- *     inaccuracy | mistake | blunder
+ *     inaccuracy | mistake | blunder | missed
  *
  * Classification rules (loss = centipawns the mover gave away vs. the top
  * line of the position before the move):
@@ -17,6 +17,9 @@
  *   best      — engine's top move (also: delivered mate / reached the hill)
  *   excellent — loss ≤ 10      good      — loss ≤ 60
  *   inaccuracy— loss ≤ 180     mistake   — loss ≤ 400      else blunder
+ *   missed    — position was winning for the mover (≥ +4) before the move
+ *               and no longer winning (< +1) after it — a stronger move
+ *               existed; checked after book/best, before the loss ladder
  *
  * Classic <script>; exposes window.Analyzer.
  * ========================================================================== */
@@ -165,6 +168,12 @@
     return turn === "w" ? list[0].cp : -list[0].cp;
   }
 
+  /** Score of `list` (side-to-move POV) from `mover`'s perspective. */
+  function moverEval(list, turn, mover) {
+    var white = whiteEval(list, turn); // white POV first
+    return mover === "w" ? white : -white;
+  }
+
   function bookMove(i) {
     var st = S;
     if (st.variant !== "standard" || !st.inBook || i >= 24) return false;
@@ -244,6 +253,15 @@
             : gap >= 150
             ? "great"
             : "best";
+      } else if (
+        // winning for the mover before the move (≥ +4, incl. mate), no
+        // longer winning (< +1) after it — a stronger move was available;
+        // a decided position right after the move is never "missed"
+        moverEval(before, st.turns[i], mover) >= 400 &&
+        after.length &&
+        moverEval(after, st.turns[i + 1], mover) < 100
+      ) {
+        cls = "missed";
       } else if (loss <= 10) cls = "excellent";
       else if (loss <= 60) cls = "good";
       else if (loss <= 180) cls = "inaccuracy";
@@ -453,5 +471,21 @@
       pump();
     },
     isEnabled: function () { return enabled; },
+    /**
+     * Engine's best line for a position index (0 = start, so the position
+     * before move i is index i), or null when it has not been analysed yet
+     * (or the game is decided there).
+     * @param {number} ply analyses index — not the 1-based move ply
+     * @returns {{uci:string, cp:number, mate:number|null}|null}
+     */
+    bestmove: function (ply) {
+      var a = S && S.analyses ? S.analyses[ply] : null;
+      if (!a || !a.length) return null;
+      return {
+        uci: a[0].uci,
+        cp: a[0].cp,
+        mate: a[0].mate == null ? null : a[0].mate,
+      };
+    },
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

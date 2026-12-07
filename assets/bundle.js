@@ -37,14 +37,31 @@
         royalty: !!p.royalty,
         icon: p.icon || "",
         timeline: (p.timeline || []).map(function (b) {
-          return { type: b.type, params: b.params || {} };
+          var o = { type: b.type, params: b.params || {} };
+          if (b.when) o.when = b.when;
+          return o;
         }),
         conditions: (p.conditions || []).map(function (c) {
           return { type: c.type, params: c.params || {} };
         }),
+        triggers: canonicalTriggers(p.triggers),
         value: p.value != null ? p.value : null,
       };
     }).sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; }));
+  }
+
+  /** Stable trigger rendering: fixed key order, priced blocks only. */
+  function canonicalTriggers(triggers) {
+    var out = {};
+    var t = triggers && typeof triggers === "object" ? triggers : {};
+    var keys = ["on_move_execute", "on_capture", "on_turn_start", "on_turn_end", "on_destroyed"];
+    for (var i = 0; i < keys.length; i++) {
+      if (!Array.isArray(t[keys[i]]) || !t[keys[i]].length) continue;
+      out[keys[i]] = t[keys[i]].map(function (b) {
+        return { type: b.type, params: b.params || {} };
+      });
+    }
+    return out;
   }
 
   /* --- synchronous SHA-256 (FIPS 180-4) --------------------------------

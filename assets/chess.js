@@ -375,13 +375,21 @@
 
       // the shoved piece needs `dist` clear squares beyond itself
       var land = -1;
-      for (var j = 1; j <= dist; j++) {
-        var lr = tr + dr * j, lc = tc + dc * j;
-        if (lr < 0 || lr > 7 || lc < 0 || lc > 7) return; // no room
-        land = lr * 8 + lc;
-        if (b[land]) return;
+      if (typeof p.land === "string" && p.land.trim()) {
+        // explicit coordinate: the shoved piece is placed exactly there
+        // (must simply be empty and on the board — no path requirement)
+        var wanted = resolveCoords(g, p.land, targetSq, us, true);
+        land = wanted.length ? wanted[0] : -1;
+        if (land < 0) return;
+      } else {
+        for (var j = 1; j <= dist; j++) {
+          var lr = tr + dr * j, lc = tc + dc * j;
+          if (lr < 0 || lr > 7 || lc < 0 || lc > 7) return; // no room
+          land = lr * 8 + lc;
+          if (b[land]) return;
+        }
+        if (land < 0) return;
       }
-      if (land < 0) return;
       for (var q = 0; q < out.length; q++) if (out[q].to === targetSq) return;
       out.push(mk(targetSq, null, "D", { push: { sq: land, at: targetSq } }));
     }
@@ -468,6 +476,45 @@
   }
 
   /**
+   * Coordinate list for placement blocks — the "coordination input".
+   * Each token is either an algebraic square ("d4") or an offset "dx,dy"
+   * measured from `fromSq` (dy mirrored for Black, exactly like Custom
+   * vector). Tokens may be separated by spaces or ";".
+   *
+   * @param {string} text  e.g. "a5 0,1"
+   * @param {number} fromSq square offsets are measured from
+   * @param {string} color  moving side (mirrors dy)
+   * @param {boolean} [emptyOnly] drop occupied squares (placement needs them)
+   * @returns {number[]} in-bounds square indexes
+   */
+  function resolveCoords(g, text, fromSq, color, emptyOnly) {
+    var out = [];
+    var seen = {};
+    var toks = String(text).trim().split(/[\s;]+/);
+    for (var i = 0; i < toks.length; i++) {
+      var t = toks[i].toLowerCase();
+      if (!t) continue;
+      var idx = -1;
+      var alg = t.match(/^([a-h])([1-8])$/);
+      if (alg) {
+        idx = (8 - Number(alg[2])) * 8 + (alg[1].charCodeAt(0) - 97);
+      } else {
+        var off = t.match(/^(-?\d+),(-?\d+)$/);
+        if (!off) continue;
+        var dr = Number(off[2]), dc = Number(off[1]);
+        if (color === BLACK) dr = -dr;
+        var rr = (fromSq >> 3) + dr, cc = (fromSq & 7) + dc;
+        if (rr < 0 || rr > 7 || cc < 0 || cc > 7) continue;
+        idx = rr * 8 + cc;
+      }
+      if (idx < 0 || seen[idx]) continue;
+      seen[idx] = 1;
+      if (!emptyOnly || !g.board[idx]) out.push(idx);
+    }
+    return out;
+  }
+
+  /**
    * ON_DESTROYED — the captured piece's own hook, run once its square is
    * already empty so blocks see the final position. Undoable: effects land
    * on the capturing move's undo frame.
@@ -526,6 +573,9 @@
           var n = r * 8 + c;
           if (g.board[n]) targets.push(n);
         }
+      } else if (p.target === "square" && typeof p.sq === "string" && p.sq.trim()) {
+        // named squares / offsets — tagged whether or not they are occupied
+        targets = resolveCoords(g, p.sq, sq, move.color, false);
       }
       for (i = 0; i < targets.length; i++) {
         var tsq = targets[i];
@@ -571,6 +621,9 @@
           var a = ar * 8 + ac;
           if (!g.board[a]) spots.push(a);
         }
+      } else if (p.where === "square" && typeof p.sq === "string" && p.sq.trim()) {
+        // named squares / offsets — placed exactly where the author wrote
+        spots = resolveCoords(g, p.sq, sq, move.color, true);
       } else if (move.from >= 0 && !g.board[move.from]) {
         spots.push(move.from); // the square it just vacated
       }
