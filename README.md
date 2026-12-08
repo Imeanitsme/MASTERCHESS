@@ -49,10 +49,12 @@ The landing page is a Chess.com-style lobby:
   animation, coordinates, hints, real-time analysis).
 - **Event Shop** — a crown economy over the cosmetics: rated games bank
   crowns (**15** for a win, **20** when you upset a stronger opponent, **6**
-  for a draw, **2** for turning up), spent on six name flairs (equipped
-  titles show under your name in the HUD), four premium boards and four
-  premium piece sets. Shop exclusives appear locked in Settings until
-  bought; the everyday themes stay free.
+  for a draw, **2** for turning up). It sells six name flairs (equipped
+  titles show under your name in the HUD) plus **every board (150 crowns)
+  and piece set (120 crowns)** — everything except the classic defaults
+  (the Brown board; the Neo and classic piece sets). Locked themes are
+  greyed out in Settings until bought, and whatever you already have
+  equipped is grandfathered in.
 - **Mobile** — the tilted rail is desktop-only decoration (on phones it
   only left a stray fragment under the header, now removed), the preview
   board keeps its tilt, and board / type / nav sizes scale fluidly with the

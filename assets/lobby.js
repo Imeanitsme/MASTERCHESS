@@ -72,19 +72,33 @@
     { id: "champion", name: "Champion", price: 200 },
   ];
 
-  // the shop's premium picks (the everyday defaults stay free)
-  var SHOP_BOARDS = [
-    { id: "tournament", price: 200 },
-    { id: "z4m3d", price: 200 },
-    { id: "bju81", price: 200 },
-    { id: "marble", price: 200 },
-  ];
-  var SHOP_PIECES = [
-    { id: "3d_staunton", price: 150 },
-    { id: "gothic", price: 150 },
-    { id: "tigers", price: 150 },
-    { id: "luca", price: 150 },
-  ];
+  // Every board and piece set is behind the shop except the classic
+  // defaults; the catalog is generated from the full theme lists.
+  var FREE_BOARDS = ["brown"];            // the classic board
+  var FREE_PIECES = ["ejgfv", "classic"]; // the default + classic sets
+  var BOARD_PRICE = 150;
+  var PIECE_PRICE = 120;
+  var SHOP_BOARDS = [];
+  var SHOP_PIECES = [];
+
+  function buildShopCatalog() {
+    SHOP_BOARDS = Themes.boardIds
+      .filter(function (id) { return FREE_BOARDS.indexOf(id) < 0; })
+      .map(function (id) { return { id: id, price: BOARD_PRICE }; });
+    SHOP_PIECES = Themes.pieceIds
+      .filter(function (id) { return FREE_PIECES.indexOf(id) < 0; })
+      .map(function (id) { return { id: id, price: PIECE_PRICE }; });
+  }
+
+  /** Grandfather whatever the player is already using into ownership. */
+  function grandfatherEquipped() {
+    if (boardForSale(settings.board) && !Profile.owns("board:" + settings.board)) {
+      Profile.buy("board:" + settings.board, 0);
+    }
+    if (pieceForSale(settings.pieces) && !Profile.owns("piece:" + settings.pieces)) {
+      Profile.buy("piece:" + settings.pieces, 0);
+    }
+  }
 
   function boardForSale(id) {
     return SHOP_BOARDS.some(function (x) { return x.id === id; });
@@ -431,12 +445,18 @@
           prev.classList.add("title-thumb");
           prev.textContent = it.name;
         } else if (g.kind === "board") {
-          prev.style.backgroundImage = "url('" + Themes.boardUrl(it.id) + "')";
+          var bimg = document.createElement("img");
+          bimg.src = Themes.boardUrl(it.id);
+          bimg.alt = "";
+          bimg.loading = "lazy";
+          bimg.style.cssText = "width:100%;height:100%;object-fit:cover;";
+          prev.appendChild(bimg);
         } else {
           ["wk", "bk"].forEach(function (pc) {
             var pic = document.createElement("img");
             pic.src = Themes.pieceUrl(it.id, pc);
             pic.alt = "";
+            pic.loading = "lazy";
             prev.appendChild(pic);
           });
         }
@@ -1194,6 +1214,8 @@
   /* ============================================================ init === */
 
   function init() {
+    buildShopCatalog();
+    grandfatherEquipped();
     renderStageBoard(STAGES.blitz);
     showEventStage(); // NO EVENT YET until /Events is read
     renderRail("play");
