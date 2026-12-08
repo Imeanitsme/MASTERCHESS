@@ -21,9 +21,20 @@ The landing page is a Chess.com-style lobby:
 - **Top bar** — brand logo, an **Events** button (visible only when events
   are posted) and a HUD with the player card and Blitz/Rapid rating chips.
 - **Events** — drop files into `Events/`: every `<name>.PNG` pairs with a
-  `<name>.txt` beside it (same basename, any names). The lobby lists the
-  folder, shows image cards with the prettified title, and opens the text
-  file as the description. No manifest — `tools/serve.mjs` returns a JSON
+  `<name>.json` sidecar (same basename; a plain `<name>.txt` still works).
+  The JSON carries display attributes — `title`, `text`, `kicker`, `date`,
+  `reward` (a crown amount, or `{ crowns, board, pieces }` — the CTA
+  always plays a pack-opening cutscene and grants while `limit` allows;
+  `limit` defaults to 1 claim),
+  `cta`, `link`, `image` — and **any extra keys you add are preserved and
+  listed automatically** in the reader (e.g. `prize_pool`), so new fields
+  need no code changes. **Static hosting:** GitHub Pages cannot list
+  folders, so the lobby falls back to the committed `Events/index.json`
+  manifest — the dev server refreshes it automatically, or run
+  `node tools/events.mjs` before you push (`.nojekyll` keeps Jekyll out of
+  the way). `link` sends the stage button straight to a page,
+  `image` covers picture-less events, and the first line of `text` becomes
+  the stage sub-line. No manifest — `tools/serve.mjs` returns a JSON
   directory listing, and the section hides itself when the folder is empty.
 - **Dynamic preview stage** — the idle stage is the **events feed**: it
   scrolls through the posted events (picture, title and the first line of
@@ -36,6 +47,12 @@ The landing page is a Chess.com-style lobby:
   and can be re-opened for analysis or deleted to free space.
 - **Settings sheet** — board/piece grids plus all switches (theme, sound,
   animation, coordinates, hints, real-time analysis).
+- **Event Shop** — a crown economy over the cosmetics: rated games bank
+  crowns (**15** for a win, **20** when you upset a stronger opponent, **6**
+  for a draw, **2** for turning up), spent on six name flairs (equipped
+  titles show under your name in the HUD), four premium boards and four
+  premium piece sets. Shop exclusives appear locked in Settings until
+  bought; the everyday themes stay free.
 - **Mobile** — the tilted rail is desktop-only decoration (on phones it
   only left a stray fragment under the header, now removed), the preview
   board keeps its tilt, and board / type / nav sizes scale fluidly with the
@@ -145,6 +162,9 @@ averaging rules:
   opponents exchange their rating map over the PeerJS handshake; local
   hot-seat, spectators and unlimited clocks are unrated. The **base rating
   is 0** and it never drops below 0.
+- Every rated game also banks **crowns** for the Event Shop: 15 for a win
+  (20 for an upset), 6 for a draw, 2 for a loss — shown next to the rating
+  change in the game-over dialog.
 - The game-over dialog shows the exact change
   (`Bullet 1420 → 1410 (-10)`), and the result is stored with the match
   record. Rules live in `Profile.computeRating()` /
