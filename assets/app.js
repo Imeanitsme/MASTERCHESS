@@ -1306,6 +1306,10 @@
     var bonus = score === 1 ? winBonus() : 0;
     var r = Profile.recordResult(pool, score, opp, bonus);
     r.pool = pool;
+    // Event Shop crowns: 15 for a win (20 when it was an upset), 6 drawn,
+    // 2 for turning up — banked alongside the rating change
+    r.coins = score === 1 ? (opp > r.before ? 20 : 15) : score === 0.5 ? 6 : 2;
+    Profile.addCoins(r.coins);
     S.rating = r;
     return r;
   }
@@ -1325,7 +1329,8 @@
         rt.hidden = false;
         rt.textContent = cap + " " + S.rating.before + " \u2192 " + S.rating.rating +
           "  (" + (S.rating.delta >= 0 ? "+" : "") + S.rating.delta +
-          (S.rating.bonus ? ", +" + S.rating.bonus + " bonus" : "") + ")";
+          (S.rating.bonus ? ", +" + S.rating.bonus + " bonus" : "") + ")" +
+          (S.rating.coins ? " · +" + S.rating.coins + " crowns" : "");
       } else {
         rt.hidden = true;
       }

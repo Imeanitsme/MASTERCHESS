@@ -1,0 +1,12 @@
+{
+  	"title": "Welcome Tester",
+  	"kicker": "EVENT",
+  	"date": "August 12 - August 19",
+  	"text": "Welcome Tester, I hope you enjoy your stay!",
+  	"cta": "Claim",
+  	"link": "",
+  	"prize_pool": "",
+  	"organizer": "NTQ - Website Owner",
+	"reward": { "crowns": 100, "board": "6m5lc", "pieces": "3d_staunton" }
+	"limit": 1
+}

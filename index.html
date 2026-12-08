@@ -41,9 +41,11 @@
         <span class="avatar" id="hud-avatar">P</span>
         <span class="hud-id">
           <b id="hud-name">Player</b>
+          <span class="title-flair" id="hud-title" hidden></span>
           <span class="hud-ratings">
-            <span class="rating-chip" title="Blitz rating"><i data-lucide="zap"></i><span id="r-blitz">1540</span></span>
-            <span class="rating-chip" title="Rapid rating"><i data-lucide="timer"></i><span id="r-rapid">1680</span></span>
+            <span class="rating-chip" title="Blitz rating"><i data-lucide="zap"></i><span id="r-blitz">0</span></span>
+            <span class="rating-chip" title="Rapid rating"><i data-lucide="timer"></i><span id="r-rapid">0</span></span>
+            <span class="rating-chip" title="Crowns — Event Shop currency"><i data-lucide="gem"></i><span id="r-coins">0</span></span>
           </span>
         </span>
         <i class="hud-caret" data-lucide="chevron-down"></i>
@@ -177,6 +179,45 @@
 
       <p class="hint" id="events-empty" hidden>No events posted yet — check back soon.</p>
     </section>
+  </div>
+
+  <!-- ============================================== event shop ======== -->
+  <div class="sheet-overlay" id="shop-overlay" hidden>
+    <section class="sheet" role="dialog" aria-label="Event Shop">
+      <button class="modal-close" id="shop-close">✕</button>
+      <h2>Event Shop</h2>
+
+      <div class="shop-coins"><i data-lucide="gem"></i><b id="shop-coins">0</b> crowns</div>
+      <p class="hint">
+        Crowns come from rated games — <b>15</b> for a win (<b>20</b> when you
+        upset a stronger opponent), <b>6</b> for a draw, <b>2</b> for turning
+        up. New items drop with the events.
+      </p>
+
+      <div class="shop-group">
+        <h3>Titles</h3>
+        <div class="shop-grid" id="shop-titles"></div>
+      </div>
+      <div class="shop-group">
+        <h3>Boards</h3>
+        <div class="shop-grid" id="shop-boards"></div>
+      </div>
+      <div class="shop-group">
+        <h3>Piece sets</h3>
+        <div class="shop-grid" id="shop-pieces"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ==================================== pack opening cutscene ======= -->
+  <div class="pack-overlay" id="pack-overlay" hidden>
+    <div class="pack-flash" id="pack-flash"></div>
+    <div class="pack" id="pack">
+      <span class="pack-glyph">♞</span>
+      <b>CHESS PACK</b>
+    </div>
+    <div class="pack-rewards" id="pack-rewards"></div>
+    <button class="btn primary pack-continue" id="pack-continue">Continue</button>
   </div>
 
   <div id="toast" hidden></div>

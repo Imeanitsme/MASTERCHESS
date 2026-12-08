@@ -11,6 +11,11 @@
     name: "",
     // Base rating is 0 — every point is earned through play.
     ratings: { blitz: 0, rapid: 0, bullet: 0 },
+    // Event Shop state: crowns are earned from rated games
+    coins: 0,
+    title: "",   // equipped name flair
+    owned: [],   // purchases: "board:x", "piece:y", "title:z"
+    claimed: [], // event rewards already opened (by event base name)
   };
 
   function read() {
@@ -25,6 +30,8 @@
       });
       return Object.assign({}, DEFAULTS, raw, {
         ratings: ratings,
+        owned: Array.isArray(raw.owned) ? raw.owned : [],
+        claimed: Array.isArray(raw.claimed) ? raw.claimed : [],
       });
     } catch (e) {
       return JSON.parse(JSON.stringify(DEFAULTS));
@@ -117,6 +124,85 @@
     opponentForLevel: function (level) {
       var i = Math.max(1, Math.min(8, Number(level) || 1)) - 1;
       return AI_RATINGS[i];
+    },
+
+    /* ---------------------------------------------- Event Shop -------- */
+
+    coins: function () {
+      var c = Number(read().coins);
+      return isFinite(c) && c > 0 ? Math.round(c) : 0;
+    },
+
+    /** Bank crowns from a rated game (never below 0). */
+    addCoins: function (n) {
+      var p = read();
+      var cur = Number(p.coins);
+      if (!isFinite(cur) || cur < 0) cur = 0;
+      p.coins = Math.max(0, cur + Math.round(Number(n) || 0));
+      write(p);
+      return p.coins;
+    },
+
+    owned: function () {
+      var o = read().owned;
+      return Array.isArray(o) ? o : [];
+    },
+
+    owns: function (id) {
+      var o = read().owned;
+      return Array.isArray(o) && o.indexOf(id) >= 0;
+    },
+
+    /** Spend crowns on a shop item. */
+    buy: function (id, price) {
+      var p = read();
+      var owned = Array.isArray(p.owned) ? p.owned.slice() : [];
+      if (owned.indexOf(id) >= 0) return { ok: true, reason: "owned" };
+      var coins = Number(p.coins);
+      if (!isFinite(coins) || coins < 0) coins = 0;
+      if (coins < price) return { ok: false, reason: "coins" };
+      p.coins = coins - price;
+      owned.push(id);
+      p.owned = owned;
+      write(p);
+      return { ok: true, reason: "" };
+    },
+
+    /** Event rewards are opened once each — keyed by event base name. */
+    hasClaim: function (key) {
+      var c = read().claimed;
+      return Array.isArray(c) && c.indexOf(String(key).toLowerCase()) >= 0;
+    },
+
+    claim: function (key) {
+      var p = read();
+      var list = Array.isArray(p.claimed) ? p.claimed.slice() : [];
+      // one entry per claim — claimCount() turns these into a limit counter
+      list.push(String(key).toLowerCase());
+      p.claimed = list;
+      write(p);
+      return list;
+    },
+
+    /** How many times an event's reward has been claimed (for "limit"). */
+    claimCount: function (key) {
+      var c = read().claimed;
+      if (!Array.isArray(c)) return 0;
+      var k = String(key).toLowerCase();
+      var n = 0;
+      for (var i = 0; i < c.length; i++) if (c[i] === k) n++;
+      return n;
+    },
+
+    title: function () {
+      return read().title || "";
+    },
+
+    equipTitle: function (t) {
+      var p = read();
+      p.title = String(t || "");
+      write(p);
+      return p.title;
     },
 
     /** Map a time control onto the rated pool it updates (UI labels). */
