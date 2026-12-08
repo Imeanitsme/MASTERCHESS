@@ -336,9 +336,41 @@
       author: msg.author || "",
       at: Date.now(),
       count: pieces.length,
+      ids: pieces.map(function (p) { return p.id; }), // to rebuild the list later
     });
     writeCache(cache);
     return { ok: true, reason: "" };
+  }
+
+  /**
+   * Rebuild a cached bundle's pieces (same order the host assigned, so the
+   * board letters line up). Returns null when the cache entry predates the
+   * id list or storage no longer holds every piece — the caller should then
+   * request the payload instead.
+   */
+  function cachedPieces(hashStr) {
+    if (!hashStr) return null;
+    var P = global.Pieces;
+    if (!P) return null;
+    var list = readCache();
+    var entry = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].hash !== hashStr) continue;
+      // prefer an entry written with the id list (older entries lack it)
+      if (Array.isArray(list[i].ids) && list[i].ids.length) { entry = list[i]; break; }
+      if (!entry) entry = list[i];
+    }
+    if (!entry || !Array.isArray(entry.ids) || !entry.ids.length) return null;
+    var all = P.list();
+    var byId = {};
+    for (var a = 0; a < all.length; a++) byId[all[a].id] = all[a];
+    var out = [];
+    for (var j = 0; j < entry.ids.length; j++) {
+      var p = byId[entry.ids[j]];
+      if (!p) return null; // pruned from storage — better to re-download
+      out.push(p);
+    }
+    return out;
   }
 
   function clearCache() {
@@ -356,6 +388,7 @@
     validate: validate,
     importBundle: importBundle,
     isCached: isCached,
+    cachedPieces: cachedPieces,
     clearCache: clearCache,
     canonical: canonical,
     MAX_ICON_PX: MAX_ICON_BYTES,

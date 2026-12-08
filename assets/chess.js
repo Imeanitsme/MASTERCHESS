@@ -58,6 +58,68 @@
     return out;
   }
 
+  /**
+   * Build a start FEN from two assembled sides (the online army-assembly
+   * popup). Each side supplies its back rank and pawn rank, files a..h;
+   * letters are normalised to upper (white) / lower (black) and empty
+   * squares are run-length encoded. Castling rights appear only for a side
+   * whose king and rooks still sit on their home squares.
+   *
+   * @param {string|Array} wBack 8 entries — white back rank (a1..h1)
+   * @param {string|Array} wPawns 8 entries — white pawn rank (a2..h2)
+   * @param {string|Array} bBack 8 entries — black back rank (a8..h8)
+   * @param {string|Array} bPawns 8 entries — black pawn rank (a7..h7)
+   * @returns {string} FEN with White to move
+   */
+  function assembleFen(wBack, wPawns, bBack, bPawns) {
+    function at(s, i) {
+      var ch;
+      if (Array.isArray(s)) ch = s[i];
+      else ch = String(s == null ? "" : s)[i];
+      ch = ch ? String(ch).toUpperCase() : "";
+      return /^[A-Z]$/.test(ch) ? ch : ""; // digits / junk read as empty
+    }
+    /** 8 entries normalised for one side: upper (white) / lower (black). */
+    function cells(s, upper) {
+      var out = [];
+      for (var i = 0; i < 8; i++) {
+        var ch = at(s, i);
+        out.push(ch ? (upper ? ch : ch.toLowerCase()) : "");
+      }
+      return out;
+    }
+    /** Run-length encode 8 cells into a FEN row. */
+    function compress(list) {
+      var out = "", run = 0;
+      for (var i = 0; i < 8; i++) {
+        if (!list[i]) { run++; continue; }
+        if (run) { out += run; run = 0; }
+        out += list[i];
+      }
+      if (run) out += run;
+      return out;
+    }
+
+    var wB = cells(wBack, true);
+    var bB = cells(bBack, false);
+
+    var castle = "";
+    if (wB[4] === "K") {
+      if (wB[7] === "R") castle += "K";
+      if (wB[0] === "R") castle += "Q";
+    }
+    if (bB[4] === "k") {
+      if (bB[7] === "r") castle += "k";
+      if (bB[0] === "r") castle += "q";
+    }
+
+    return [
+      compress(bB), compress(cells(bPawns, false)),
+      "8", "8", "8", "8",
+      compress(cells(wPawns, true)), compress(wB),
+    ].join("/") + " w " + (castle || "-") + " - 0 1";
+  }
+
   var STEP_ORTHO = [[-1, 0], [0, 1], [1, 0], [0, -1]];
   var STEP_DIAG = [[-1, -1], [-1, 1], [1, 1], [1, -1]];
   var LINE_ORTHO = [[[-1, 0], [1, 0]], [[0, -1], [0, 1]]]; // vertical, horizontal
@@ -2430,6 +2492,8 @@
     RACING_FEN: RACING_FEN,
     VARIANTS: VARIANTS,
     startFen: startFen,
+    assembleFen: assembleFen,
+    assignCustomLetters: assignCustomLetters,
     all960Ranks: all960Ranks,
     WHITE: WHITE,
     BLACK: BLACK,

@@ -26,8 +26,15 @@
   function read() {
     try {
       var raw = JSON.parse(global.localStorage.getItem(KEY) || "{}");
+      // only finite numbers survive from storage — a past NaN write lands as
+      // JSON null and must fall back to the seeded default
+      var ratings = Object.assign({}, DEFAULTS.ratings);
+      var rawR = (raw.ratings && typeof raw.ratings === "object") ? raw.ratings : {};
+      Object.keys(ratings).forEach(function (k) {
+        if (typeof rawR[k] === "number" && isFinite(rawR[k])) ratings[k] = rawR[k];
+      });
       return Object.assign({}, DEFAULTS, raw, {
-        ratings: Object.assign({}, DEFAULTS.ratings, raw.ratings || {}),
+        ratings: ratings,
         friends: Array.isArray(raw.friends) ? raw.friends : DEFAULTS.friends,
       });
     } catch (e) {
@@ -43,12 +50,18 @@
   var AI_RATINGS = [880, 1060, 1240, 1420, 1600, 1780, 1960, 2140];
 
   function computeRating(before, opp, score, bonus) {
+    // a corrupted value (JSON turns NaN into null) must never poison the math
+    before = before == null || before === "" ? 1500 : Number(before);
+    if (!isFinite(before)) before = 1500;
+    opp = opp == null || opp === "" ? before : Number(opp);
+    if (!isFinite(opp)) opp = before;
     var avg = Math.round((before + opp) / 2);
     var next;
     if (score === 1) next = (opp < before ? before : avg) + 10 + (bonus || 0);
     else if (score === 0) next = (opp > before ? before : avg) - 10;
     else next = avg;
-    return Math.max(100, Math.round(next));
+    next = Math.round(next);
+    return Math.max(100, isFinite(next) ? next : before);
   }
 
   var Profile = {

@@ -110,6 +110,17 @@ The landing page is a Chess.com-style lobby:
   broadcasts full game state, so extra connections can watch as spectators.
   Share the invite link (`?join=CODE`) or the room code. Chat, draw offers,
   resign, takeback, rematch (colours swap) and variant sync are supported.
+- **Custom matches (online)** — *Custom Match* picks the time control, then
+  **both armies are assembled after the opponent joins**: each player gets a
+  popup showing **their own half** of the board (their colour's orientation,
+  king's square locked) with a pool of standard + Workshop pieces along the
+  bottom. Dragging from the pool **replaces exactly one square** — square to
+  square swaps, dropping back into the pool clears it, there is **no
+  replace-all** step. When both players press **Ready** the host validates
+  both halves, merges them into the start FEN (castling rights only where
+  the king and rooks are still home) and starts the match. Cached bundles
+  rebuild from the piece-id list without re-downloading (spec §6 phase 1);
+  local matches keep the classic 39-point replace-all draft board.
 
 ### Ratings
 
@@ -204,8 +215,8 @@ Deep links: `game.html?mode=ai|local|online`, `?tc=3+2`, `?join=CODE`,
 
 ```bash
 node tests/rules.test.mjs     # 331 checks — FIDE rules, perft, SAN/FEN
-node tests/variants.test.mjs  # 181 checks — the 7 non-standard variants
-node tests/pieces.test.mjs    #  74 checks — custom piece valuation + security
+node tests/variants.test.mjs  # 182 checks — the 7 non-standard variants
+node tests/pieces.test.mjs    #  93 checks — custom piece valuation + security
 ```
 
 `rules.test.mjs` runs perft against published node counts, SAN
@@ -249,9 +260,9 @@ tests/
   rules.test.mjs      FIDE rules suite (331 checks)
   variants.test.mjs   variant suite (182 checks)
   pieces.test.mjs     custom piece suite (93 checks)
-  custom.test.mjs     block/trigger engine suite (113 checks)
-  bundle.test.mjs     P2P bundle manifest suite (34 checks)
-  profile.test.mjs    house rating rules (30 checks)
+  custom.test.mjs     block/trigger engine suite (124 checks)
+  bundle.test.mjs     P2P bundle manifest suite (39 checks)
+  profile.test.mjs    house rating rules (36 checks)
 ```
 
 ## Credits

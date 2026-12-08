@@ -1053,6 +1053,107 @@ html[data-theme="light"] .clock.active.low {
 }
 .go-rating[hidden] { display: none; }
 
+/* army assembly (online custom matches) */
+
+.assembly { max-width: 580px; text-align: center; }
+.assembly h2 { margin-bottom: 6px; }
+
+.asm-board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+  margin: 14px auto 12px;
+  max-width: 430px;
+  padding: 9px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.asm-cell {
+  position: relative;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  cursor: grab;
+  touch-action: none;
+  transition: box-shadow 0.12s ease;
+}
+.asm-cell.l { background: #ebecd0; }
+.asm-cell.d { background: #779556; }
+.asm-cell:active { cursor: grabbing; }
+.asm-cell.locked { cursor: default; box-shadow: inset 0 0 0 2px rgba(240, 163, 58, 0.75); }
+.asm-cell:not(.locked):hover { box-shadow: inset 0 0 0 2px rgba(64, 144, 255, 0.7); }
+
+.asm-cell img {
+  width: 90%;
+  height: 90%;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.4));
+}
+
+.asm-pool-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+.asm-pool-label {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.asm-pool {
+  display: flex;
+  gap: 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 7px;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.asm-pi {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--panel);
+  cursor: grab;
+  touch-action: none;
+  transition: border-color 0.12s ease, transform 0.12s ease;
+}
+.asm-pi:hover { border-color: var(--green); transform: translateY(-2px); }
+.asm-pi img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+
+.asm-ghost {
+  position: fixed;
+  z-index: 9999;
+  width: 48px;
+  height: 48px;
+  pointer-events: none;
+  transform: translate(-50%, -65%);
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
+}
+
+.asm-status {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--green, #769656);
+}
+.asm-status[hidden] { display: none; }
+
+.asm-board.busy,
+.asm-pool-wrap.busy { opacity: 0.55; pointer-events: none; }
+
 /* room modal */
 
 .room-code {

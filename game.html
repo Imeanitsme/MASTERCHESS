@@ -251,6 +251,30 @@
     </div>
   </div>
 
+  <!-- ============================================ army assembly ======== -->
+  <div class="modal-overlay" id="modal-assembly" hidden>
+    <div class="modal assembly" role="dialog" aria-label="Assemble your army">
+      <h2>Assemble your army</h2>
+      <p class="hint center" id="asm-sub">
+        Drag pieces from the pool onto your side — only your half is shown.
+        Your king stays put.
+      </p>
+
+      <div class="asm-board" id="asm-board"><!-- 2 × 8 cells, built by app.js --></div>
+
+      <div class="asm-pool-wrap" id="asm-pool-wrap">
+        <span class="asm-pool-label">Pool</span>
+        <div class="asm-pool" id="asm-pool"><!-- pieces, built by app.js --></div>
+      </div>
+
+      <p class="asm-status" id="asm-status" hidden></p>
+
+      <div class="btn-row">
+        <button class="btn primary" id="asm-ready"><i data-lucide="check"></i>Ready</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================================================== confirm ======== -->
   <div class="modal-overlay" id="modal-confirm" hidden>
     <div class="modal small">

@@ -59,6 +59,8 @@
       loser: out.loser == null ? null : out.loser,
       names: out.names || { w: "White", b: "Black" },
       mySide: out.mySide == null ? null : out.mySide,
+      // house-rating result of this game (pool, delta, before, bonus)
+      rating: out.rating && typeof out.rating === "object" ? out.rating : null,
       startFen: out.startFen || "",
       sans: Array.isArray(out.sans) ? out.sans : [],
       marks: Array.isArray(out.marks) ? out.marks : null,

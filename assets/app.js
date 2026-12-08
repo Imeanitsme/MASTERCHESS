@@ -1280,11 +1280,16 @@
     return b;
   }
 
-  /** The opponent's rating for this match, or null when unrated. */
-  function opponentRating() {
+  /** The opponent's rating for this pool, or null when unrated. */
+  function opponentRating(pool) {
     if (!global.Profile) return null;
     if (S.mode === "ai") return Profile.opponentForLevel(S.level);
-    if (S.mode === "online") return S.oppRating != null ? S.oppRating : null;
+    if (S.mode === "online") {
+      // the handshake exchanges the whole ratings map — pick this pool
+      var r = S.oppRatings;
+      if (r && typeof r === "object") return typeof r[pool] === "number" ? r[pool] : null;
+      return typeof r === "number" ? r : null;
+    }
     return null; // hot-seat has one player — unrated
   }
 
@@ -1295,7 +1300,7 @@
     if (S.mySide == null) return null; // spectators stay unrated
     var pool = Profile.poolForTc(S.tc);
     if (!pool) return null;
-    var opp = opponentRating();
+    var opp = opponentRating(pool);
     if (opp == null) return null;
     var score = S.result === "1/2-1/2" ? 0.5 : winnerOf(S.result) === S.mySide ? 1 : 0;
     var bonus = score === 1 ? winBonus() : 0;
@@ -1622,6 +1627,7 @@
   function applyState(st) {
     if (!st) return;
     S.awaitingState = false;
+    closeModal("modal-assembly"); // the assembled game is starting
 
     // we are a guest — this is an online game
     S.mode = "online";
@@ -1784,13 +1790,26 @@
         break;
       }
       case "lobby-ready":
-        // both sides have the bundle registered — start the match
+        // both sides hold the bundle — now they assemble their armies
         if (S.bundleWait) {
           S.bundleWait = false;
           Net.broadcast(Bundle.ready());
-          startCustomOnline();
+          openAssembly();
         }
         break;
+      case "assembly": {
+        // the guest's finished half of the board
+        var gside = data.side === "w" || data.side === "b" ? data.side : m.side;
+        if (gside !== "w" && gside !== "b") break;
+        var gb = Array.isArray(m.back) ? m.back.slice()
+          : typeof m.back === "string" ? m.back : null;
+        var gp = Array.isArray(m.pawns) ? m.pawns.slice()
+          : typeof m.pawns === "string" ? m.pawns : null;
+        if (!gb || !gp) break;
+        asm.guest = { side: gside, back: gb, pawns: gp };
+        if (asm.self) startAssembled();
+        break;
+      }
       case "bundle-failure":
         S.bundleWait = false;
         toast((data.from || "Opponent") + " declined the piece bundle");
@@ -1860,7 +1879,8 @@
         onBundlePayload(m);
         break;
       case "lobby-ready":
-        // the host has registered too — the state broadcast follows
+        // the host holds the bundle too — time to assemble our army
+        openAssembly();
         break;
       default:
         break;
@@ -1878,9 +1898,14 @@
   function onBundleManifest(msg) {
     if (!global.Bundle) return;
     if (Bundle.isCached(msg.hash)) {
-      Net.send(Bundle.ready());
-      toast("Bundle already cached — no download needed");
-      return;
+      var ps = Bundle.cachedPieces && Bundle.cachedPieces(msg.hash);
+      if (ps) {
+        S.customs = ps; // rebuild the pool without re-downloading
+        Net.send(Bundle.ready());
+        toast("Bundle already cached — no download needed");
+        return;
+      }
+      // stale cache entry (old format / pruned storage) — fetch it again
     }
     Net.send({ type: Bundle.MSG.REQUEST, bundleId: msg.bundleId, hash: msg.hash });
   }
@@ -1928,6 +1953,7 @@
         toast("Could not save the bundle — " + again.reason);
         return;
       }
+      S.customs = res.pieces; // the assembly pool — host letter order
       Net.send(Bundle.ready());
       toast("Bundle accepted and imported");
     };
@@ -1954,11 +1980,250 @@
     return names.join(" + ") || "no movement";
   }
 
+  /* ---------------------------------------- army assembly (online) ----- */
+
+  // After the bundle syncs, BOTH players get a popup with their own half of
+  // the board (pawn rank on top, back rank at the bottom — their colour's
+  // orientation) and a pool of standard + Workshop pieces at the bottom.
+  // A drop replaces exactly ONE square (square→square swaps, back to the
+  // pool clears it) — there is no replace-all mechanism here. The king's
+  // square is locked. The host merges both arrangements into the start FEN.
+  var asm = {
+    side: null, back: null, pawns: null,
+    ready: false, self: null, guest: null, drag: null,
+  };
+
+  function asmCustoms() {
+    return S.customs || (S.customMatch && S.customMatch.customs) || [];
+  }
+
+  /** Board letters for this match, in pool order (upper = white). */
+  function asmLetters() {
+    return E.assignCustomLetters(asmCustoms().length);
+  }
+
+  /** Pool letters are stored for my colour already. */
+  function asmLetter(type) {
+    return asm.side === "w" ? type : type.toLowerCase();
+  }
+
+  function asmDefFor(letter) {
+    var i = asmLetters().indexOf(String(letter).toUpperCase());
+    return i >= 0 ? asmCustoms()[i] : null;
+  }
+
+  function asmImgSrc(letter, def) {
+    if (def) return def.icon || "";
+    var up = String(letter).toUpperCase();
+    var color = String(letter) === up ? "w" : "b";
+    return Themes.pieceUrl(settings.pieces || Themes.DEFAULT_PIECES, color + up.toLowerCase());
+  }
+
+  function asmStatus(text) {
+    var el = $("asm-status");
+    el.textContent = text;
+    el.hidden = false;
+  }
+
+  function openAssembly() {
+    if (!$("modal-assembly")) return;
+    asm.side = S.mySide || (S.customMatch && S.customMatch.hostSide) || "w";
+    if (asm.side !== "w" && asm.side !== "b") asm.side = "w";
+    asm.ready = false;
+    asm.self = null;
+    asm.guest = null;
+    asm.drag = null;
+
+    var up = asm.side === "w";
+    asm.back = (up ? "RNBQKBNR" : "rnbqkbnr").split("");
+    asm.pawns = new Array(8).fill(up ? "P" : "p");
+
+    $("asm-status").hidden = true;
+    $("asm-ready").disabled = false;
+    $("asm-ready").onclick = asmReady;
+    $("asm-board").classList.remove("busy");
+    $("asm-pool-wrap").classList.remove("busy");
+    asmRenderBoard();
+    asmRenderPool();
+    openModal("modal-assembly");
+  }
+
+  function asmRenderBoard() {
+    var board = $("asm-board");
+    board.innerHTML = "";
+    // visual rows: my pawn rank on top, my back rank at the bottom
+    [asm.pawns, asm.back].forEach(function (bank, r) {
+      for (var vc = 0; vc < 8; vc++) {
+        // black sees the board mirrored — its a-file sits on the right
+        var col = asm.side === "w" ? vc : 7 - vc;
+        var cell = document.createElement("div");
+        cell.className = "asm-cell " + ((r + vc) % 2 === 0 ? "l" : "d");
+        cell.dataset.row = String(r);
+        cell.dataset.col = String(col);
+        if (r === 1 && col === 4) cell.classList.add("locked"); // the king
+        var ch = bank[col];
+        if (ch) {
+          var img = document.createElement("img");
+          img.src = asmImgSrc(ch, asmDefFor(ch));
+          img.alt = "";
+          img.draggable = false;
+          cell.appendChild(img);
+        }
+        cell.addEventListener("pointerdown", onAsmCellDown);
+        board.appendChild(cell);
+      }
+    });
+  }
+
+  function asmRenderPool() {
+    var pool = $("asm-pool");
+    pool.innerHTML = "";
+    var names = { P: "Pawn", N: "Knight", B: "Bishop", R: "Rook", Q: "Queen" };
+    ["P", "N", "B", "R", "Q"].forEach(function (t) {
+      pool.appendChild(asmPoolItem(asmLetter(t), null, names[t]));
+    });
+    var letters = asmLetters();
+    asmCustoms().forEach(function (def, i) {
+      if (!letters[i]) return;
+      pool.appendChild(asmPoolItem(asmLetter(letters[i]), def, def.name || "Custom piece"));
+    });
+  }
+
+  function asmPoolItem(letter, def, title) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "asm-pi";
+    b.title = title;
+    var img = document.createElement("img");
+    img.src = asmImgSrc(letter, def);
+    img.alt = title;
+    b.appendChild(img);
+    b.addEventListener("pointerdown", function (e) {
+      startAsmDrag(e, { kind: "pool", letter: letter });
+    });
+    return b;
+  }
+
+  function onAsmCellDown(e) {
+    if (asm.ready || asm.drag) return;
+    var cell = e.currentTarget;
+    if (cell.classList.contains("locked")) return; // the king never moves
+    var r = Number(cell.dataset.row);
+    var c = Number(cell.dataset.col);
+    var bank = r === 1 ? "back" : "pawns";
+    var ch = asm[bank][c];
+    if (!ch) return; // nothing to pick up from an empty square
+    startAsmDrag(e, { kind: "cell", bank: bank, col: c, letter: ch });
+  }
+
+  function startAsmDrag(e, src) {
+    if (asm.ready) return;
+    e.preventDefault();
+    var ghost = document.createElement("img");
+    ghost.className = "asm-ghost";
+    ghost.src = asmImgSrc(src.letter, asmDefFor(src.letter));
+    document.body.appendChild(ghost);
+    asm.drag = { src: src, ghost: ghost };
+    asmMoveGhost(e);
+    document.addEventListener("pointermove", asmMoveGhost);
+    document.addEventListener("pointerup", asmUp);
+  }
+
+  function asmMoveGhost(e) {
+    if (!asm.drag) return;
+    asm.drag.ghost.style.left = e.clientX + "px";
+    asm.drag.ghost.style.top = e.clientY + "px";
+  }
+
+  function asmUp(e) {
+    document.removeEventListener("pointermove", asmMoveGhost);
+    document.removeEventListener("pointerup", asmUp);
+    var d = asm.drag;
+    asm.drag = null;
+    if (!d) return;
+    d.ghost.remove();
+
+    var el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!el || !el.closest) return;
+    var pool = el.closest(".asm-pool");
+    if (pool) {
+      // drop back into the pool → clear that square
+      if (d.src.kind === "cell") { asm[d.src.bank][d.src.col] = ""; asmRenderBoard(); }
+      return;
+    }
+    var cell = el.closest(".asm-cell");
+    if (!cell || cell.classList.contains("locked")) return; // never on the king
+    var r = Number(cell.dataset.row);
+    var c = Number(cell.dataset.col);
+    var bank = r === 1 ? "back" : "pawns";
+    if (d.src.kind === "pool") {
+      asm[bank][c] = d.src.letter; // pool → square replaces exactly one piece
+    } else if (d.src.bank !== bank || d.src.col !== c) {
+      var tmp = asm[bank][c];
+      asm[bank][c] = d.src.letter; // square → square swaps
+      asm[d.src.bank][d.src.col] = tmp;
+    }
+    asmRenderBoard();
+  }
+
+  function asmReady() {
+    if (asm.ready) return;
+    var king = asm.side === "w" ? "K" : "k";
+    if (asm.back[4] !== king) { toast("Your king must stay on its square"); return; }
+    asm.ready = true;
+    // arrays keep empty squares explicit (a string join would collapse them)
+    asm.self = { side: asm.side, back: asm.back.slice(), pawns: asm.pawns.slice() };
+    $("asm-board").classList.add("busy");
+    $("asm-pool-wrap").classList.add("busy");
+    $("asm-ready").disabled = true;
+    asmStatus(Net.isHost()
+      ? "Waiting for " + (S.guestName || "your opponent") + "\u2026"
+      : "Waiting for your opponent\u2026");
+    if (Net.isHost()) {
+      if (asm.guest) startAssembled();
+    } else {
+      Net.send({ type: "assembly", side: asm.self.side, back: asm.self.back, pawns: asm.self.pawns });
+    }
+  }
+
+  /** Host-side sanity check of one side's 16 squares (array or 8-char string). */
+  function asmValid(side, color) {
+    if (!side || side.back == null || side.pawns == null) return false;
+    if (side.back.length !== 8 || side.pawns.length !== 8) return false;
+    if (String(side.back[4]) !== (color === "w" ? "K" : "k")) return false;
+    var allowed = {};
+    "PNBRQ".split("").forEach(function (t) {
+      allowed[color === "w" ? t : t.toLowerCase()] = 1;
+    });
+    asmLetters().forEach(function (L) {
+      allowed[color === "w" ? L : L.toLowerCase()] = 1;
+    });
+    for (var i = 0; i < 8; i++) {
+      if (i === 4) continue;
+      if (side.back[i] && !allowed[side.back[i]]) return false;
+      if (side.pawns[i] && !allowed[side.pawns[i]]) return false;
+    }
+    return true;
+  }
+
+  /** Host: both sides ready → validate → merge into one FEN → start. */
+  function startAssembled() {
+    if (!asm.self || !asm.guest) return;
+    var w = asm.self.side === "w" ? asm.self : asm.guest;
+    var b = asm.self.side === "b" ? asm.self : asm.guest;
+    if (w.side !== "w" || b.side !== "b" || !asmValid(w, "w") || !asmValid(b, "b")) {
+      toast("The army setup isn't valid — check both sides");
+      return;
+    }
+    startCustomOnline(E.assembleFen(w.back, w.pawns, b.back, b.pawns));
+  }
+
   /** Host: start a P2P custom match once both sides hold the bundle. */
-  function startCustomOnline() {
+  function startCustomOnline(startFen) {
     var po = S.customMatch;
     if (!po) return;
     closeModal("modal-room");
+    closeModal("modal-assembly");
     startGame({
       mode: "online",
       tc: po.tc || settings.tc || "10+0",
@@ -1967,9 +2232,13 @@
       variant: "custom",
       analyze: selAnalyze,
       customs: po.customs,
-      roster: po.roster,
+      // an assembled FEN already carries the letters — don't re-apply the roster
+      roster: startFen ? null : po.roster,
+      startFen: startFen || undefined,
     });
-    toast("Bundle synced — custom match starting");
+    toast(startFen
+      ? "Armies assembled — custom match starting"
+      : "Bundle synced — custom match starting");
   }
 
   // ------------------------------------------------------------- wiring ----
@@ -2216,7 +2485,7 @@
       Sound.notify();
 
       if (d.side === "spec") return;
-      if (d.rating) S.oppRating = d.rating; // guest's ratings (for the Elo rules)
+      if (d.rating) S.oppRatings = d.rating; // guest's ratings map (Elo rules)
 
       if (!S.started && S.pendingOnline) {
         if (Net.playerCount() >= 2) {
@@ -2263,6 +2532,11 @@
 
     Net.on("left", function (d) {
       if (d && d.name) addChat(d.name + " left the room", null, true);
+      // an assembly popup with no opponent left is a dead end
+      if (!S.started && $("modal-assembly") && !$("modal-assembly").hidden) {
+        closeModal("modal-assembly");
+        toast("Your opponent left — assembly cancelled");
+      }
     });
 
     Net.on("disconnected", function () {
@@ -2477,7 +2751,7 @@
       }
       S.myName = welcome.you;
       if (welcome.side === "w" || welcome.side === "b") S.mySide = welcome.side;
-      S.oppRating = welcome.rating || null; // host's ratings (for the Elo rules)
+      S.oppRatings = welcome.rating || null; // host's ratings map (Elo rules)
       closeModal("modal-reconnect");
       closeModal("modal-new");
       $("tab-chat").hidden = false;

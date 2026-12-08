@@ -336,3 +336,21 @@ body.draft-page {
   .df-meta { width: auto; }
   .df-go { justify-content: space-between; }
 }
+
+/* ------------------------------------- online mode: in-game assembly --- */
+/* The army board is pointless before a room exists: online matches assemble
+   both sides in the popup after the opponent joins (no replace-all). */
+
+body.draft-online .budget-bar,
+body.draft-online #budget-warn,
+body.draft-online .army-col,
+body.draft-online .pool-col { display: none; }
+
+.online-note {
+  grid-column: 1 / -1;
+  max-width: 540px;
+  margin: 9vh auto 0;
+  font-size: 15.5px;
+  line-height: 1.65;
+}
+.online-note b { color: var(--text); }

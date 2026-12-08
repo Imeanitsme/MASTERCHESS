@@ -60,6 +60,20 @@
 
   function overBudget(side) { return sideBudget(side) > BUDGET; }
 
+  function isOnline() { return $("draft-mode").value === "online"; }
+
+  /**
+   * Online matches assemble the army AFTER the opponent joins (in-game
+   * popup), so the budget board is pointless there — hide it and relax the
+   * Ready gating. Local matches keep the spec §5 replace-all budget flow.
+   */
+  function syncModeUI() {
+    var on = isOnline();
+    document.body.classList.toggle("draft-online", on);
+    $("online-note").hidden = !on;
+    renderBudget();
+  }
+
   function renderBudget() {
     var w = sideBudget("w");
     var b = sideBudget("b");
@@ -88,6 +102,11 @@
     }
 
     var ready = $("btn-ready");
+    if (isOnline()) {
+      ready.disabled = false;
+      $("df-hint").textContent = "You'll assemble your army after your opponent joins.";
+      return;
+    }
     ready.disabled = over || (w === 0 && b === 0);
     $("df-hint").textContent = over
       ? "Locked — one side is over budget."
@@ -323,14 +342,23 @@
   }
 
   function launch() {
-    if (overBudget("w") || overBudget("b")) return;
+    var online = isOnline();
+    if (!online && (overBudget("w") || overBudget("b"))) return;
     var chosen = [];
-    ["w", "b"].forEach(function (side) {
-      TYPE_ORDER.forEach(function (t) {
-        var id = roster[side][t];
-        if (id && customById[id] && chosen.indexOf(id) < 0) chosen.push(id);
+    if (online) {
+      // the whole Workshop becomes the pool — armies are assembled in the
+      // popup after the opponent joins (no replace-all roster step)
+      pieces.forEach(function (pc) {
+        if (pc && pc.id && chosen.indexOf(pc.id) < 0) chosen.push(pc.id);
       });
-    });
+    } else {
+      ["w", "b"].forEach(function (side) {
+        TYPE_ORDER.forEach(function (t) {
+          var id = roster[side][t];
+          if (id && customById[id] && chosen.indexOf(id) < 0) chosen.push(id);
+        });
+      });
+    }
 
     var defs = chosen.map(function (id) { return customById[id]; });
 
@@ -338,7 +366,7 @@
     try {
       global.localStorage.setItem("chess.custommatch", JSON.stringify({
         customs: defs,
-        roster: roster,
+        roster: online ? null : roster,
         tc: $("draft-tc").value,
         ts: Date.now(),
       }));
@@ -347,7 +375,7 @@
       return;
     }
     global.location.href =
-      "game.html?mode=" + ($("draft-mode").value === "online" ? "online" : "local") +
+      "game.html?mode=" + (online ? "online" : "local") +
       "&custom=1";
   }
 
@@ -357,6 +385,7 @@
     });
     $("btn-reset").onclick = resetAll;
     $("btn-ready").onclick = launch;
+    $("draft-mode").onchange = syncModeUI;
     wireArmed();
   }
 
@@ -367,6 +396,7 @@
     wire();
     renderPool();
     renderArmies();
+    syncModeUI(); // online hides the budget board (assembly happens in-game)
     if (global.lucide) global.lucide.createIcons();
   }
 
