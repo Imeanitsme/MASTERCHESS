@@ -1076,6 +1076,7 @@ body.lobby-page {
   display: flex;
   align-items: center;
   justify-content: center;
+  perspective: 1100px;
 }
 .pack-overlay[hidden] { display: none; }
 
@@ -1107,21 +1108,58 @@ body.lobby-page {
   justify-content: center;
   gap: 6px;
   color: #5a3c0e;
-  transform: translate(-50%, 62vh); /* starts below the screen */
+  /* starts below the screen, already turned in 3D */
+  transform: translate(-50%, 62vh) rotateY(-22deg) rotateX(8deg);
   transition: transform 0.65s cubic-bezier(0.2, 0.85, 0.3, 1);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7), inset 0 0 34px rgba(255, 255, 255, 0.3);
 }
-.pack-overlay.started .pack { transform: translate(-50%, -50%); } /* flies up */
-.pack-overlay.shaking .pack { animation: packShake 0.16s ease-in-out 6; }
+/* foil sheen that sells the depth */
+.pack::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 28%, rgba(255, 255, 255, 0.5) 46%, transparent 62%);
+  mix-blend-mode: screen;
+}
+.pack-glyph, .pack b { position: relative; z-index: 1; }
+.pack-overlay.started .pack {
+  transform: translate(-50%, -50%) rotateY(-22deg) rotateX(8deg); /* flies up in 3D */
+}
+.pack-overlay.shaking .pack { animation: packShake 0.18s ease-in-out 4; }
 .pack-overlay.opened .pack {
-  /* slides to the left, tilted to the right on the Z axis */
-  transform: translate(calc(-50% - 26vw), -50%) rotate(14deg);
+  /* slides left, Z-tilted right, swung open in 3D */
+  transform: translate(calc(-50% - 26vw), -50%) rotate(14deg)
+    rotateY(-40deg) rotateX(6deg);
   transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 34px 90px rgba(0, 0, 0, 0.8), inset 0 0 34px rgba(255, 255, 255, 0.3);
 }
 
 @keyframes packShake {
-  0%, 100% { transform: translate(-50%, -50%) rotate(0deg); }
-  25% { transform: translate(calc(-50% - 6px), -50%) rotate(-5deg); }
-  75% { transform: translate(calc(-50% + 6px), -50%) rotate(5deg); }
+  0%, 100% {
+    transform: translate(-50%, -50%) rotateY(-22deg) rotateX(8deg) scale(1);
+  }
+  15% {
+    transform: translate(calc(-50% - 9px), calc(-50% + 4px))
+      rotateY(-34deg) rotateX(13deg) rotate(-4deg) scale(1.04);
+  }
+  35% {
+    transform: translate(calc(-50% + 8px), calc(-50% - 5px))
+      rotateY(-10deg) rotateX(3deg) rotate(4deg) scale(0.97);
+  }
+  55% {
+    transform: translate(calc(-50% - 7px), calc(-50% - 3px))
+      rotateY(-32deg) rotateX(12deg) rotate(-3deg) scale(1.05);
+  }
+  75% {
+    transform: translate(calc(-50% + 6px), calc(-50% + 4px))
+      rotateY(-12deg) rotateX(4deg) rotate(3deg) scale(0.98);
+  }
+  90% {
+    transform: translate(calc(-50% - 3px), -50%)
+      rotateY(-20deg) rotateX(7deg) scale(1.01);
+  }
 }
 
 .pack-glyph { font-size: clamp(44px, 8vw, 72px); line-height: 1; }
@@ -1188,7 +1226,8 @@ body.lobby-page {
 
 @media (max-width: 640px) {
   .pack-overlay.opened .pack {
-    transform: translate(calc(-50% - 16vw), -64%) rotate(12deg) scale(0.8);
+    transform: translate(calc(-50% - 16vw), -64%) rotate(12deg)
+      rotateY(-36deg) rotateX(6deg) scale(0.8);
   }
   .pack-rewards { right: 10px; width: 52vw; gap: 10px; }
   .pack-reward { padding: 10px 12px; gap: 8px; }

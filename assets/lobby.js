@@ -593,12 +593,12 @@
       });
     });
     packTimers.push(setTimeout(function () { ov.classList.add("shaking"); }, 680));
-    packTimers.push(setTimeout(function () { ov.classList.add("flashed"); }, 1420));
+    packTimers.push(setTimeout(function () { ov.classList.add("flashed"); }, 1400));
     packTimers.push(setTimeout(function () {
       ov.classList.remove("shaking");
       ov.classList.remove("flashed");
       ov.classList.add("opened"); // pack left + Z-tilt, rewards fly in
-    }, 1560));
+    }, 1540));
   }
 
   /** How many times this event's reward may be granted (JSON "limit"). */
@@ -608,21 +608,22 @@
   }
 
   /**
-   * The CTA always runs the claim: it grants while the JSON "limit" allows
-   * and ALWAYS plays the cutscene — past the limit it replays as a showcase
-   * of what was already won.
+   * Claim an event's reward. Once the JSON "limit" is used up the CTA only
+   * notifies the player — no more cutscenes for a spent claim.
    */
   function claimEvent(ev) {
     var reward = parseReward(ev.meta && ev.meta.reward);
     if (!reward) return false;
     var key = ev.base.toLowerCase();
-    if (Profile.claimCount(key) < eventLimit(ev)) {
-      Profile.claim(key);
-      if (reward.crowns) Profile.addCoins(reward.crowns);
-      if (reward.board) Profile.buy("board:" + reward.board, 0);
-      if (reward.pieces) Profile.buy("piece:" + reward.pieces, 0);
-      paintHud();
+    if (Profile.claimCount(key) >= eventLimit(ev)) {
+      toast("You're out of claims for this event");
+      return false;
     }
+    Profile.claim(key);
+    if (reward.crowns) Profile.addCoins(reward.crowns);
+    if (reward.board) Profile.buy("board:" + reward.board, 0);
+    if (reward.pieces) Profile.buy("piece:" + reward.pieces, 0);
+    paintHud();
     playPackCutscene(reward);
     return true;
   }
