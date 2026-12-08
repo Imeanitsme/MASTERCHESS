@@ -277,12 +277,25 @@ body.lobby-page {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
   width: min(292px, calc(100vw - 32px));
+  /* ten entries must never eat the screen — scroll instead of cram */
+  max-height: calc(100vh - 118px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 12px 4px 0;
   transform: translateX(-130%);
   opacity: 0;
   animation: railIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.2s forwards;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
 }
+.rail-menu::-webkit-scrollbar { width: 6px; }
+.rail-menu::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 3px;
+}
+.rail-menu::-webkit-scrollbar-track { background: transparent; }
 
 @keyframes railIn {
   to { transform: translateX(0); opacity: 1; }
@@ -297,15 +310,15 @@ body.lobby-page {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   border: 2px solid transparent;
   background: rgba(18, 20, 23, 0.78);
   color: #e9e7e4;
   font: inherit;
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 700;
   letter-spacing: 0.2px;
-  padding: 13px 16px;
+  padding: 10px 15px;
   border-radius: 10px;
   cursor: pointer;
   text-align: left;
@@ -321,7 +334,7 @@ body.lobby-page {
 /* keep the label itself level even though the button is skewed */
 .rail-btn > * { transform: skewX(2.4deg); }
 
-.rail-btn svg { width: 19px; height: 19px; flex-shrink: 0; }
+.rail-btn svg { width: 17px; height: 17px; flex-shrink: 0; }
 
 .rail-btn:hover,
 .rail-btn:focus-visible {
