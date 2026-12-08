@@ -128,6 +128,16 @@
     conn.on("close", function () {
       var idx = conns.indexOf(conn);
       if (idx >= 0) conns.splice(idx, 1);
+      // free the seat: a returning player — even under a freshly generated
+      // name — must get a colour instead of being parked as a spectator
+      // (a silent dead-end where the room waits forever)
+      if (conn.name && conn.name !== myName && sideByName[conn.name]) {
+        var stillHere = false;
+        for (var i = 0; i < conns.length; i++) {
+          if (conns[i].name === conn.name) { stillHere = true; break; }
+        }
+        if (!stillHere) delete sideByName[conn.name];
+      }
       emit("left", { name: conn.name, side: conn.side });
     });
 

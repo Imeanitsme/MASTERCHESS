@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Player profile — display name, mode ratings, membership badge, friends.
+   Player profile — display name and mode ratings.
    Classic <script>; exposes global.Profile.
    ========================================================================== */
 (function (global) {
@@ -9,18 +9,8 @@
 
   var DEFAULTS = {
     name: "",
-    // Ratings are seeded once and drift with results. Chess.com-style
-    // starting points for the three rated pools.
-    ratings: { blitz: 1540, rapid: 1680, bullet: 1420 },
-    vip: true,
-    friends: [
-      { id: "f1", name: "MagnusWannabe", status: "online", rating: 1892, challenge: true },
-      { id: "f2", name: "pawnstorm88", status: "playing", rating: 1611, challenge: false },
-      { id: "f3", name: "EndgameEve", status: "online", rating: 1745, challenge: true },
-      { id: "f4", name: "caissa_fan", status: "offline", rating: 1388, challenge: false },
-      { id: "f5", name: "blunderbuss", status: "online", rating: 1207, challenge: false },
-      { id: "f6", name: "zuggzwang", status: "offline", rating: 1553, challenge: false },
-    ],
+    // Base rating is 0 — every point is earned through play.
+    ratings: { blitz: 0, rapid: 0, bullet: 0 },
   };
 
   function read() {
@@ -35,7 +25,6 @@
       });
       return Object.assign({}, DEFAULTS, raw, {
         ratings: ratings,
-        friends: Array.isArray(raw.friends) ? raw.friends : DEFAULTS.friends,
       });
     } catch (e) {
       return JSON.parse(JSON.stringify(DEFAULTS));
@@ -51,8 +40,8 @@
 
   function computeRating(before, opp, score, bonus) {
     // a corrupted value (JSON turns NaN into null) must never poison the math
-    before = before == null || before === "" ? 1500 : Number(before);
-    if (!isFinite(before)) before = 1500;
+    before = before == null || before === "" ? 0 : Number(before);
+    if (!isFinite(before)) before = 0;
     opp = opp == null || opp === "" ? before : Number(opp);
     if (!isFinite(opp)) opp = before;
     var avg = Math.round((before + opp) / 2);
@@ -61,7 +50,7 @@
     else if (score === 0) next = (opp > before ? before : avg) - 10;
     else next = avg;
     next = Math.round(next);
-    return Math.max(100, isFinite(next) ? next : before);
+    return Math.max(0, isFinite(next) ? next : before);
   }
 
   var Profile = {
@@ -80,7 +69,7 @@
 
     rating: function (pool) {
       var p = read();
-      return p.ratings[pool] != null ? p.ratings[pool] : 1500;
+      return p.ratings[pool] != null ? p.ratings[pool] : 0;
     },
 
     /**
@@ -113,7 +102,7 @@
      */
     recordResult: function (pool, score, opponentRating, bonus) {
       var p = read();
-      var before = p.ratings[pool] != null ? p.ratings[pool] : 1500;
+      var before = p.ratings[pool] != null ? p.ratings[pool] : 0;
       var opp = opponentRating != null ? opponentRating : before;
       var after = computeRating(before, opp, score, bonus);
       var delta = after - before;
@@ -128,18 +117,6 @@
     opponentForLevel: function (level) {
       var i = Math.max(1, Math.min(8, Number(level) || 1)) - 1;
       return AI_RATINGS[i];
-    },
-
-    isVip: function () {
-      return !!read().vip;
-    },
-
-    friends: function () {
-      return read().friends;
-    },
-
-    onlineCount: function () {
-      return read().friends.filter(function (f) { return f.status !== "offline"; }).length;
     },
 
     /** Map a time control onto the rated pool it updates (UI labels). */

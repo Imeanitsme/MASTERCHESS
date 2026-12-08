@@ -62,14 +62,6 @@
 
   // FENs used for the preview boards (standard start unless noted).
   var STAGES = {
-    live: {
-      kicker: "LIVE EVENT",
-      title: "Speed Chess Championship",
-      sub: "Grandmasters blitzing it out — round 4 in progress, 1.2M watching.",
-      cta: "Watch live",
-      fen: "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 8",
-      hi: ["c4", "f6"],
-    },
     blitz: {
       kicker: "PLAY NOW",
       title: "3 + 2 Blitz",
@@ -120,7 +112,9 @@
     },
   };
 
-  var currentStage = "live";
+  var currentStage = "__event";
+  var eventSlide = 0;
+  var eventTimer = null;
 
   /* ================================================== preview board ===== */
 
@@ -180,7 +174,7 @@
   }
 
   function setStage(key) {
-    var st = STAGES[key] || STAGES.live;
+    var st = STAGES[key] || STAGES.blitz;
     if (key === currentStage) return;
     currentStage = key;
 
@@ -191,30 +185,106 @@
       $("stage-title").textContent = st.title;
       $("stage-sub").textContent = st.sub;
       $("stage-cta").textContent = st.cta;
+      $("stage-cta").hidden = false;
+      showStageImage(null);
       renderStageBoard(st);
       inner.classList.remove("swapping");
-      markDots(key);
     }, 190);
   }
 
-  var STAGE_ORDER = ["live", "blitz", "rapid", "online", "computer", "analyze"];
+  /* ------------------------------------------------ events carousel ---- */
+  // The idle stage is the events feed: it scrolls through posted events (or
+  // shows NO EVENT YET); hovering a rail button previews a mode on top of it
+  // and leaving the rail returns here.
 
-  function markDots(key) {
-    var dots = $("stage-dots");
-    var idx = STAGE_ORDER.indexOf(key);
-    qsa("span", dots).forEach(function (d, i) {
-      d.classList.toggle("on", i === (idx < 0 ? 0 : idx));
-    });
+  function eventAt(i) {
+    return events[i % Math.max(1, events.length)];
+  }
+
+  function firstLine(t) {
+    var lines = String(t || "").split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].trim()) return lines[i].trim().slice(0, 140);
+    }
+    return "";
+  }
+
+  function showStageImage(src) {
+    var img = $("stage-img");
+    var board = $("stage-board");
+    if (src) {
+      img.src = src;
+      img.hidden = false;
+      board.hidden = true;
+    } else {
+      img.hidden = true;
+      img.removeAttribute("src");
+      board.hidden = false;
+    }
   }
 
   function buildDots() {
     var dots = $("stage-dots");
     dots.innerHTML = "";
-    STAGE_ORDER.forEach(function (_, i) {
-      var s = document.createElement("span");
-      if (i === 0) s.className = "on";
-      dots.appendChild(s);
+    var n = events.length;
+    dots.hidden = n < 2;
+    for (var i = 0; i < n; i++) {
+      var sp = document.createElement("span");
+      if (i === eventSlide) sp.className = "on";
+      dots.appendChild(sp);
+    }
+  }
+
+  function markEventDots() {
+    qsa("span", $("stage-dots")).forEach(function (d, i) {
+      d.classList.toggle("on", i === eventSlide);
     });
+  }
+
+  function showEventStage() {
+    currentStage = "__event";
+    var ev = events.length ? eventAt(eventSlide) : null;
+    $("stage-kicker").textContent = ev ? "EVENT" : "EVENTS";
+    $("stage-title").textContent = ev ? ev.title : "NO EVENT YET";
+    var cta = $("stage-cta");
+    if (ev) {
+      cta.hidden = false;
+      cta.textContent = "Read more";
+    } else {
+      cta.hidden = true;
+    }
+    showStageImage(ev ? ev.img : null);
+    if (!ev) {
+      renderStageBoard(STAGES.blitz); // decorative backdrop
+      $("stage-sub").textContent = "Nothing posted yet — new events will show up here.";
+      markEventDots();
+      return;
+    }
+    $("stage-sub").textContent = "Open the event for the details.";
+    markEventDots();
+    if (ev.text) {
+      $("stage-sub").textContent = firstLine(ev.text) || ev.title;
+      return;
+    }
+    if (!ev.txt) return;
+    fetch(ev.txt)
+      .then(function (r) { return r.ok ? r.text() : ""; })
+      .then(function (t) {
+        ev.text = t;
+        if (currentStage === "__event" && eventAt(eventSlide) === ev) {
+          $("stage-sub").textContent = firstLine(t) || ev.title;
+        }
+      })
+      .catch(function () {});
+  }
+
+  function startEventCarousel() {
+    clearInterval(eventTimer);
+    eventTimer = setInterval(function () {
+      if (events.length < 2 || currentStage !== "__event") return;
+      eventSlide = (eventSlide + 1) % events.length;
+      showEventStage();
+    }, 6000);
   }
 
   /* ======================================================== rail menu === */
@@ -271,52 +341,6 @@
     $("prof-bullet").textContent = Profile.rating("bullet");
     $("menu-sub").textContent =
       "Blitz " + Profile.rating("blitz") + " · Rapid " + Profile.rating("rapid");
-    $("online-count").textContent = Profile.onlineCount();
-    $("hud-crown").hidden = !Profile.isVip();
-    $("prof-vip").hidden = !Profile.isVip();
-  }
-
-  function renderFriends() {
-    var list = $("fd-list");
-    list.innerHTML = "";
-    var friends = Profile.friends();
-    var online = friends.filter(function (f) { return f.status !== "offline"; });
-    $("fd-count").textContent = online.length + " online";
-
-    friends.forEach(function (f) {
-      var li = document.createElement("li");
-
-      var av = document.createElement("span");
-      av.className = "fd-av " + f.status;
-      av.textContent = f.name.charAt(0).toUpperCase();
-      li.appendChild(av);
-
-      var meta = document.createElement("div");
-      meta.className = "fd-meta";
-      var b = document.createElement("b");
-      b.textContent = f.name;
-      var s = document.createElement("span");
-      s.textContent = (f.status === "playing" ? "In a game · " : "Rating ") + f.rating;
-      meta.appendChild(b);
-      meta.appendChild(s);
-      li.appendChild(meta);
-
-      if (f.challenge && f.status !== "offline") {
-        var btn = document.createElement("button");
-        btn.className = "fd-chal";
-        btn.textContent = "Play";
-        btn.addEventListener("click", function () {
-          toast("Challenge sent to " + f.name);
-        });
-        li.appendChild(btn);
-      }
-
-      list.appendChild(li);
-    });
-
-    var pending = friends.filter(function (f) { return f.challenge; }).length;
-    $("fd-requests").innerHTML =
-      "<b>" + pending + "</b> challenge request" + (pending === 1 ? "" : "s") + " waiting";
   }
 
   /* ==================================================== match history === */
@@ -365,6 +389,9 @@
           });
         $("lobby-nav").hidden = events.length === 0; // nothing posted → no button
         renderEvents();
+        buildDots();
+        if (currentStage === "__event") showEventStage();
+        startEventCarousel();
       })
       .catch(function () { $("lobby-nav").hidden = true; });
   }
@@ -590,7 +617,7 @@
       b.style.backgroundImage = "url('" + Themes.boardUrl(id) + "')";
       b.onclick = function () {
         settings.board = id; saveSettings(); buildThemeGrids();
-        renderStageBoard(STAGES[currentStage] || STAGES.live);
+        renderStageBoard(STAGES[currentStage] || STAGES.blitz);
       };
       bg.appendChild(b);
     });
@@ -609,7 +636,7 @@
       });
       b.onclick = function () {
         settings.pieces = id; saveSettings(); buildThemeGrids();
-        renderStageBoard(STAGES[currentStage] || STAGES.live);
+        renderStageBoard(STAGES[currentStage] || STAGES.blitz);
       };
       pg.appendChild(b);
     });
@@ -644,13 +671,6 @@
         Archive.clear();
         toast("Match history cleared");
       }
-    });
-
-    $("hud-friends").addEventListener("click", function () {
-      $("friends-dock").hidden = !$("friends-dock").hidden;
-    });
-    $("fd-close").addEventListener("click", function () {
-      $("friends-dock").hidden = true;
     });
 
     // profile sheet
@@ -698,8 +718,12 @@
 
     // stage CTAs
     $("stage-cta").addEventListener("click", function () {
+      if (currentStage === "__event") {
+        var ev = eventAt(eventSlide);
+        if (ev) { openEvents(); openEvent(ev); }
+        return;
+      }
       var map = {
-        live: "game.html?mode=online",
         blitz: "game.html?mode=ai&tc=3+2",
         rapid: "game.html?mode=ai&tc=10+0",
         online: "game.html?mode=online",
@@ -718,6 +742,11 @@
       if (e.target === $("events-overlay")) closeEvents();
     });
 
+    // leaving the mode previews returns the stage to the events feed
+    $("rail-menu").addEventListener("mouseleave", function () {
+      showEventStage();
+    });
+
     // keyboard: Esc closes any sheet
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
@@ -725,18 +754,16 @@
       else if (!$("profile-overlay").hidden) closeProfile();
       else if (!$("settings-overlay").hidden) closeSettings();
       else if (!$("hud-menu").hidden) $("hud-menu").hidden = true;
-      else if (!$("friends-dock").hidden) $("friends-dock").hidden = true;
     });
   }
 
   /* ============================================================ init === */
 
   function init() {
-    buildDots();
-    renderStageBoard(STAGES.live);
+    renderStageBoard(STAGES.blitz);
+    showEventStage(); // NO EVENT YET until /Events is read
     renderRail("play");
     paintHud();
-    renderFriends();
     wire();
 
     // name defaults from the game page's stored setting

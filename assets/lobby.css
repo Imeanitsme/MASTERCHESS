@@ -891,3 +891,24 @@ body.lobby-page {
   .sheet { padding: 20px 16px; }
   .ev-text { font-size: 14px; }
 }
+
+/* ------------------------------------------- stage event image -------- */
+/* The idle stage shows the posted event's picture in the board's slot. */
+
+#stage-img {
+  width: min(44%, 380px);
+  aspect-ratio: 5 / 4;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.45);
+  transform: rotate(-1.4deg);
+  flex-shrink: 0;
+  background: var(--panel2);
+}
+#stage-img[hidden] { display: none; }
+#stage-board[hidden] { display: none; }
+
+@media (max-width: 940px) {
+  #stage-img { width: min(78vw, 340px); transform: none; }
+}

@@ -62,15 +62,23 @@
 
   function isOnline() { return $("draft-mode").value === "online"; }
 
-  /**
-   * Online matches assemble the army AFTER the opponent joins (in-game
-   * popup), so the budget board is pointless there — hide it and relax the
-   * Ready gating. Local matches keep the spec §5 replace-all budget flow.
+    /**
+   * Both modes assemble inside the game now — online after the opponent
+   * joins, local on the whole board before the match starts — so the
+   * replace-all budget board is gone either way.
    */
   function syncModeUI() {
     var on = isOnline();
-    document.body.classList.toggle("draft-online", on);
-    $("online-note").hidden = !on;
+    document.body.classList.add("draft-online");
+    var note = $("online-note");
+    note.hidden = false;
+    note.innerHTML = on
+      ? "Your army is assembled <b>after your opponent joins</b> — a board " +
+        "popup shows your side with every Workshop piece in the pool, and you " +
+        "drag pieces onto individual squares."
+      : "Both armies are assembled <b>before the match starts</b> — one whole " +
+        "board with every Workshop piece in the pool, and you drag pieces " +
+        "onto either side freely.";
     renderBudget();
   }
 
@@ -102,17 +110,10 @@
     }
 
     var ready = $("btn-ready");
-    if (isOnline()) {
-      ready.disabled = false;
-      $("df-hint").textContent = "You'll assemble your army after your opponent joins.";
-      return;
-    }
-    ready.disabled = over || (w === 0 && b === 0);
-    $("df-hint").textContent = over
-      ? "Locked — one side is over budget."
-      : (w === 0 && b === 0
-          ? "Drag a custom piece onto a piece type to begin."
-          : "Both armies within budget.");
+    ready.disabled = false;
+    $("df-hint").textContent = isOnline()
+      ? "You'll assemble your army after your opponent joins."
+      : "You'll assemble both armies before the match starts.";
   }
 
   function paintMeter(fill, pts, over) {
@@ -342,31 +343,23 @@
   }
 
   function launch() {
+    // every Workshop piece enters the match — both armies are assembled in
+    // the in-game popup (no replace-all roster step, no budget lock)
     var online = isOnline();
-    if (!online && (overBudget("w") || overBudget("b"))) return;
     var chosen = [];
-    if (online) {
-      // the whole Workshop becomes the pool — armies are assembled in the
-      // popup after the opponent joins (no replace-all roster step)
-      pieces.forEach(function (pc) {
-        if (pc && pc.id && chosen.indexOf(pc.id) < 0) chosen.push(pc.id);
-      });
-    } else {
-      ["w", "b"].forEach(function (side) {
-        TYPE_ORDER.forEach(function (t) {
-          var id = roster[side][t];
-          if (id && customById[id] && chosen.indexOf(id) < 0) chosen.push(id);
-        });
-      });
-    }
+    pieces.forEach(function (pc) {
+      if (pc && pc.id && chosen.indexOf(pc.id) < 0) chosen.push(pc.id);
+    });
 
-    var defs = chosen.map(function (id) { return customById[id]; });
+    var defs = chosen
+      .map(function (id) { return customById[id]; })
+      .filter(function (d) { return !!d; });
 
     // hand the match config to game.html through localStorage
     try {
       global.localStorage.setItem("chess.custommatch", JSON.stringify({
         customs: defs,
-        roster: online ? null : roster,
+        roster: null,
         tc: $("draft-tc").value,
         ts: Date.now(),
       }));

@@ -19,19 +19,19 @@ The landing page is a Chess.com-style lobby:
   load and float on hover. (The dead *Puzzles / Tournaments / Lessons* tabs
   and their *Coming soon* entries are gone.)
 - **Top bar** — brand logo, an **Events** button (visible only when events
-  are posted) and a HUD with the player card, Blitz/Rapid rating chips,
-  membership crown and a live online-friends counter.
+  are posted) and a HUD with the player card and Blitz/Rapid rating chips.
 - **Events** — drop files into `Events/`: every `<name>.PNG` pairs with a
   `<name>.txt` beside it (same basename, any names). The lobby lists the
   folder, shows image cards with the prettified title, and opens the text
   file as the description. No manifest — `tools/serve.mjs` returns a JSON
   directory listing, and the section hides itself when the folder is empty.
-- **Dynamic preview stage** — a featured live match or game-mode preview
-  that swaps as you hover the rail, painted with the player's chosen board
-  asset and **real piece sprites** (not font glyphs).
-- **Friends dock** — bottom-right widget with online status and challenge
-  requests.
-- **Profile sheet** — username, ratings, VIP badge and the **match history
+- **Dynamic preview stage** — the idle stage is the **events feed**: it
+  scrolls through the posted events (picture, title and the first line of
+  the text) every few seconds and shows **NO EVENT YET** while the folder is
+  empty. Hovering a rail button swaps in that mode's preview; leaving the
+  rail returns to the feed. Painted with the player's chosen board asset
+  and **real piece sprites** (not font glyphs).
+- **Profile sheet** — username, ratings and the **match history
   archive**: every game is saved with its moves, classifications and evals,
   and can be re-opened for analysis or deleted to free space.
 - **Settings sheet** — board/piece grids plus all switches (theme, sound,
@@ -120,7 +120,9 @@ The landing page is a Chess.com-style lobby:
   both halves, merges them into the start FEN (castling rights only where
   the king and rooks are still home) and starts the match. Cached bundles
   rebuild from the piece-id list without re-downloading (spec §6 phase 1);
-  local matches keep the classic 39-point replace-all draft board.
+  local matches open the same popup with the **whole board**, so both
+  players arrange their armies on one screen (kings locked, colour follows
+  the row a piece lands on).
 
 ### Ratings
 
@@ -141,8 +143,8 @@ averaging rules:
   strike (decided within 20 moves).
 - The computer carries fixed ratings per level (880 → 2140); online
   opponents exchange their rating map over the PeerJS handshake; local
-  hot-seat, spectators and unlimited clocks are unrated. Ratings never drop
-  below 100.
+  hot-seat, spectators and unlimited clocks are unrated. The **base rating
+  is 0** and it never drops below 0.
 - The game-over dialog shows the exact change
   (`Bullet 1420 → 1410 (-10)`), and the result is stored with the match
   record. Rules live in `Profile.computeRating()` /

@@ -1793,6 +1793,7 @@
         // both sides hold the bundle — now they assemble their armies
         if (S.bundleWait) {
           S.bundleWait = false;
+          clearTimeout(S.bundleWatch);
           Net.broadcast(Bundle.ready());
           openAssembly();
         }
@@ -1812,6 +1813,7 @@
       }
       case "bundle-failure":
         S.bundleWait = false;
+        clearTimeout(S.bundleWatch);
         toast((data.from || "Opponent") + " declined the piece bundle");
         Net.broadcast({ type: "system", text: "Custom match cancelled — bundle declined" });
         closeModal("modal-room");
@@ -1892,6 +1894,23 @@
   function bundleAuthor() {
     return (S.onlineNames && (S.onlineNames.w || S.onlineNames.b)) ||
            Net.myName() || "Opponent";
+  }
+
+  /**
+   * spec §6 phase 1 insurance: keep re-announcing the manifest until the
+   * guest asks for the data. A single broadcast lost while the connection
+   * settles would otherwise leave both players staring at a waiting screen.
+   */
+  function armBundleWatchdog() {
+    clearTimeout(S.bundleWatch);
+    var tries = 0;
+    function tick() {
+      if (!S.bundleWait || !S.customMatch || !global.Bundle) return;
+      if (tries++ >= 5) return;
+      Net.broadcast(Bundle.buildManifest(S.customMatch.customs, bundleAuthor()));
+      S.bundleWatch = setTimeout(tick, 4000);
+    }
+    S.bundleWatch = setTimeout(tick, 4000);
   }
 
   /** Phase 1 (guest): cached hash means skip straight to ready. */
@@ -1991,6 +2010,7 @@
   var asm = {
     side: null, back: null, pawns: null,
     ready: false, self: null, guest: null, drag: null,
+    full: false, localCfg: null, w: null, b: null,
   };
 
   function asmCustoms() {
@@ -2002,8 +2022,9 @@
     return E.assignCustomLetters(asmCustoms().length);
   }
 
-  /** Pool letters are stored for my colour already. */
+  /** Pool letters: my colour online, colourless locally (the row decides). */
   function asmLetter(type) {
+    if (asm.full) return type;
     return asm.side === "w" ? type : type.toLowerCase();
   }
 
@@ -2025,8 +2046,11 @@
     el.hidden = false;
   }
 
-  function openAssembly() {
+  function openAssembly(opts) {
     if (!$("modal-assembly")) return;
+    opts = opts || {};
+    asm.full = !!opts.full; // local play: the WHOLE board, both armies
+    asm.localCfg = opts.cfg || null;
     asm.side = S.mySide || (S.customMatch && S.customMatch.hostSide) || "w";
     if (asm.side !== "w" && asm.side !== "b") asm.side = "w";
     asm.ready = false;
@@ -2034,9 +2058,21 @@
     asm.guest = null;
     asm.drag = null;
 
-    var up = asm.side === "w";
-    asm.back = (up ? "RNBQKBNR" : "rnbqkbnr").split("");
-    asm.pawns = new Array(8).fill(up ? "P" : "p");
+    if (asm.full) {
+      asm.w = { back: "RNBQKBNR".split(""), pawns: "PPPPPPPP".split("") };
+      asm.b = { back: "rnbqkbnr".split(""), pawns: "pppppppp".split("") };
+      $("asm-sub").textContent =
+        "Drag pieces onto either side \u2014 both armies are yours to set up. The kings stay put.";
+      $("asm-ready").innerHTML = '<i data-lucide="swords"></i>Start game';
+    } else {
+      var up = asm.side === "w";
+      asm.back = (up ? "RNBQKBNR" : "rnbqkbnr").split("");
+      asm.pawns = new Array(8).fill(up ? "P" : "p");
+      $("asm-sub").textContent =
+        "Drag pieces from the pool onto your side \u2014 only your half is shown. Your king stays put.";
+      $("asm-ready").innerHTML = '<i data-lucide="check"></i>Ready';
+    }
+    if (global.lucide) global.lucide.createIcons();
 
     $("asm-status").hidden = true;
     $("asm-ready").disabled = false;
@@ -2048,9 +2084,52 @@
     openModal("modal-assembly");
   }
 
+  /** Which of the four setup banks a full-board row maps to (null = mid-board). */
+  function fullBank(row) {
+    if (row === 0) return asm.b.back;
+    if (row === 1) return asm.b.pawns;
+    if (row === 6) return asm.w.pawns;
+    if (row === 7) return asm.w.back;
+    return null;
+  }
+
+  /** Pieces take the colour of the row they land on (rows 0-1 black). */
+  function caseFor(row, letter) {
+    var up = String(letter || "").toUpperCase();
+    if (!up) return "";
+    return row <= 1 ? up.toLowerCase() : up;
+  }
+
+  function asmFill(cell, ch) {
+    if (!ch) return;
+    var img = document.createElement("img");
+    img.src = asmImgSrc(ch, asmDefFor(ch));
+    img.alt = "";
+    img.draggable = false;
+    cell.appendChild(img);
+  }
+
   function asmRenderBoard() {
     var board = $("asm-board");
     board.innerHTML = "";
+    if (asm.full) {
+      // the whole board: black's two ranks on top, white's at the bottom
+      var allRows = [asm.b.back, asm.b.pawns, null, null, null, null,
+                     asm.w.pawns, asm.w.back];
+      allRows.forEach(function (bank, r) {
+        for (var c = 0; c < 8; c++) {
+          var fc = document.createElement("div");
+          fc.className = "asm-cell " + ((r + c) % 2 === 0 ? "l" : "d");
+          fc.dataset.row = String(r);
+          fc.dataset.col = String(c);
+          if ((r === 0 || r === 7) && c === 4) fc.classList.add("locked"); // kings
+          asmFill(fc, bank ? bank[c] : "");
+          fc.addEventListener("pointerdown", onAsmCellDown);
+          board.appendChild(fc);
+        }
+      });
+      return;
+    }
     // visual rows: my pawn rank on top, my back rank at the bottom
     [asm.pawns, asm.back].forEach(function (bank, r) {
       for (var vc = 0; vc < 8; vc++) {
@@ -2110,6 +2189,12 @@
     if (cell.classList.contains("locked")) return; // the king never moves
     var r = Number(cell.dataset.row);
     var c = Number(cell.dataset.col);
+    if (asm.full) {
+      var arr = fullBank(r);
+      if (!arr || !arr[c]) return;
+      startAsmDrag(e, { kind: "cell", row: r, col: c, letter: arr[c] });
+      return;
+    }
     var bank = r === 1 ? "back" : "pawns";
     var ch = asm[bank][c];
     if (!ch) return; // nothing to pick up from an empty square
@@ -2155,6 +2240,24 @@
     if (!cell || cell.classList.contains("locked")) return; // never on the king
     var r = Number(cell.dataset.row);
     var c = Number(cell.dataset.col);
+
+    if (asm.full) {
+      // whole board: rows 0-1 black, 6-7 white, mid-board holds nothing
+      var dst = fullBank(r);
+      if (!dst) return;
+      if (d.src.kind === "pool") {
+        dst[c] = caseFor(r, d.src.letter);
+      } else {
+        var srcArr = fullBank(d.src.row);
+        if (!srcArr || (d.src.row === r && d.src.col === c)) return;
+        var swap = dst[c];
+        dst[c] = caseFor(r, d.src.letter);
+        srcArr[d.src.col] = caseFor(d.src.row, swap);
+      }
+      asmRenderBoard();
+      return;
+    }
+
     var bank = r === 1 ? "back" : "pawns";
     if (d.src.kind === "pool") {
       asm[bank][c] = d.src.letter; // pool → square replaces exactly one piece
@@ -2168,6 +2271,25 @@
 
   function asmReady() {
     if (asm.ready) return;
+    if (asm.full) {
+      if (!asmValid(asm.w, "w") || !asmValid(asm.b, "b")) {
+        toast("Both kings must stay on their squares");
+        return;
+      }
+      var fen = E.assembleFen(asm.w.back, asm.w.pawns, asm.b.back, asm.b.pawns);
+      var cfg = asm.localCfg || {};
+      closeModal("modal-assembly");
+      startGame(Object.assign({
+        mode: "local",
+        level: settings.level,
+        tc: (S.customMatch && S.customMatch.tc) || settings.tc || "10+0",
+        variant: "custom",
+        customs: (S.customMatch && S.customMatch.customs) || [],
+        roster: null, // the assembled FEN already carries the letters
+      }, cfg, { startFen: fen }));
+      toast("Armies assembled \u2014 starting the match");
+      return;
+    }
     var king = asm.side === "w" ? "K" : "k";
     if (asm.back[4] !== king) { toast("Your king must stay on its square"); return; }
     asm.ready = true;
@@ -2498,18 +2620,36 @@
           }
 
           // spec §6 — a custom match exchanges the bundle BEFORE play starts
-          if (S.pendingOnline.customs && global.Bundle) {
+          var customs = S.pendingOnline.customs;
+          if (customs && customs.length && global.Bundle) {
             S.guestName = guestName;
             S.customMatch = {
-              customs: S.pendingOnline.customs,
+              customs: customs,
               roster: S.pendingOnline.roster,
               tc: S.pendingOnline.tc,
               hostSide: S.pendingOnline.hostSide,
             };
             S.bundleWait = true;
             Net.broadcast(Bundle.buildManifest(S.customMatch.customs, bundleAuthor()));
+            armBundleWatchdog(); // a lost first manifest must not stall the room
             addChat("Sharing piece bundle with " + guestName + "\u2026", null, true);
             return; // resumed by the guest's lobby-ready
+          }
+
+          if (Array.isArray(customs)) {
+            // custom variant with an empty Workshop — nothing to sync:
+            // skip the handshake (an empty payload would be rejected) and
+            // go straight to army assembly
+            S.guestName = guestName;
+            S.customMatch = {
+              customs: [],
+              roster: S.pendingOnline.roster,
+              tc: S.pendingOnline.tc,
+              hostSide: S.pendingOnline.hostSide,
+            };
+            Net.broadcast(Bundle.ready());
+            openAssembly();
+            return;
           }
 
           var hostSide = S.pendingOnline.hostSide;
@@ -2866,15 +3006,19 @@
         updateNewGameUI();
         toast("Custom match — your bundle is shared on connect");
       } else {
-        startGame({
-          mode: "local",
-          level: settings.level,
-          tc: customMatch.tc || settings.tc || "10+0",
-          variant: "custom",
-          customs: customMatch.customs,
-          roster: customMatch.roster,
+        // local play: one screen, the whole board, both armies assembled
+        // freely before the match starts (no replace-all roster step)
+        openAssembly({
+          full: true,
+          cfg: {
+            mode: "local",
+            level: settings.level,
+            tc: customMatch.tc || settings.tc || "10+0",
+            variant: "custom",
+            customs: customMatch.customs,
+            roster: null,
+          },
         });
-        toast("Custom match — Workshop pieces on both sides");
       }
     } else if (mode === "ai" || mode === "local" || mode === "online") {
       var tc = params.get("tc");
