@@ -638,6 +638,27 @@
   }
 
   /**
+   * Discover the event files. The dev server lists the directory live
+   * (always current); static hosts like GitHub Pages cannot list
+   * directories, so fall back to the committed Events/index.json manifest
+   * (regenerate it with `node tools/events.mjs` — the dev server rewrites
+   * it automatically on every listing request).
+   */
+  function fetchEventListing() {
+    return fetch("Events/")
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (names) { return Array.isArray(names) ? names : null; })
+      .catch(function () { return null; })
+      .then(function (names) {
+        if (names) return names;
+        return fetch("Events/index.json")
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (m) { return Array.isArray(m) ? m : []; })
+          .catch(function () { return []; });
+      });
+  }
+
+  /**
    * Events are files dropped into /Events: every <name>.PNG pairs with a
    * <name>.json sidecar (a plain <name>.txt still works). The JSON carries
    * display attributes — title, text, kicker, date, cta, link, image — and
@@ -645,8 +666,7 @@
    */
   function loadEvents() {
     if (!global.fetch) return;
-    fetch("Events/")
-      .then(function (r) { return r.ok ? r.json() : []; })
+    fetchEventListing()
       .then(function (names) {
         if (!Array.isArray(names)) names = [];
         var byLower = {};
@@ -654,6 +674,7 @@
 
         var bases = {};
         names.forEach(function (n) {
+          if (n.charAt(0) === "." || /^index\.(json|png|txt)$/i.test(n)) return;
           var m = n.match(/^(.*)\.(png|json|txt)$/i);
           if (m) bases[m[1]] = true;
         });
@@ -675,6 +696,7 @@
 
         // read every sidecar up front so titles, text and extra attributes
         // are ready for the stage, the cards and the reader
+        var sidecarErrors = [];
         return Promise.all(events.map(function (ev) {
           if (!ev.sidecar) return null;
           return fetch(ev.sidecar.file)
@@ -688,13 +710,22 @@
                 ev.meta = { text: typeof data === "string" ? data : "" };
               }
             })
-            .catch(function () { ev.meta = {}; });
+            .catch(function (err) {
+              ev.meta = {};
+              sidecarErrors.push(ev.sidecar.file);
+              if (global.console && console.warn) {
+                console.warn("Event sidecar unreadable:", ev.sidecar.file, err);
+              }
+            });
         })).then(function () {
           events.forEach(function (ev) {
             if (ev.meta.title) ev.title = String(ev.meta.title).slice(0, 60);
             if (!ev.img && ev.meta.image) ev.img = resolveEventImage(ev.meta.image);
           });
           $("lobby-nav").hidden = events.length === 0; // nothing posted → no button
+          if (sidecarErrors.length) {
+            toast("Could not read: " + sidecarErrors.join(", "));
+          }
           renderEvents();
           buildDots();
           if (currentStage === "__event") showEventStage();
